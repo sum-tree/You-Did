@@ -3,6 +3,8 @@ import { cleanupDuplicateTasks, ensureWeek, localDate } from "./domain.ts";
 import type { AppData } from "./domain.ts";
 import { loadData, saveChange, STORAGE_KEY } from "./storage.ts";
 import type { SaveResult, Snapshot } from "./storage.ts";
+import { readPlan } from "./achievementNames.ts";
+import { ensurePlanWeek } from "./planWeek.ts";
 
 const store = {
   getItem: (key: string) => window.localStorage.getItem(key),
@@ -101,7 +103,7 @@ export function useAppStore(onBlocked: () => void) {
   }, []);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 4000);
+    const timer = setTimeout(() => setToast(""), toast.includes("随机分配") ? 10000 : 4000);
     return () => clearTimeout(timer);
   }, [toast]);
   useEffect(() => {
@@ -131,6 +133,15 @@ export function useAppStore(onBlocked: () => void) {
     // Weekly generation is the only write without a user action. It is idempotent:
     // on a conflict the newer record is accepted and this effect re-checks it.
     if (blocked || saving.current) return;
+    const plan = readPlan();
+    if (plan) {
+      if (ensurePlanWeek(snapshot.current.data, plan, today) === snapshot.current.data) return;
+      saving.current = true;
+      void saveChange(store, navigator.locks, snapshot.current, previous => ensurePlanWeek(previous, plan, today))
+        .then(result => { if (result.status === "error") setSaveIssue(result.message); else accept(result.snapshot); })
+        .finally(() => { saving.current = false; });
+      return;
+    }
     const cleaned = cleanupDuplicateTasks(snapshot.current.data);
     if (cleaned !== snapshot.current.data) {
       saving.current = true;

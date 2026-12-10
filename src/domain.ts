@@ -59,6 +59,7 @@ export const MAINLINE_NAME: Record<Mainline, string> = {
   speech: "大胆说口语",
 };
 export interface AppData {
+  planSchedule?: boolean;
   // 2: reward rules of PRD v0.6. Version 1 records are recomputed on load.
   version: 2;
   tasks: Task[];
@@ -1521,6 +1522,21 @@ export function dailyTasks(data: AppData, date: string): Task[] {
       .filter((task): task is Task => Boolean(task))
       .sort((a, b) => a.priority - b.priority || speechRank(a, b));
   }
+  if (data.planSchedule) {
+    // A stable daily draw keeps the list in place while tasks are completed.
+    const completedToday = new Set(data.completions.filter(c => c.date === date).map(c => c.taskId));
+    const score = (task: Task) => {
+      let hash = 2166136261;
+      for (const ch of `${date}:${task.id}`) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
+      hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d) >>> 0;
+      hash = Math.imul(hash ^ (hash >>> 15), 0x846ca68b) >>> 0;
+      const u = ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
+      return -Math.log(Math.max(u, 1 / 4294967296)) / [4, 2, 1][task.priority];
+    };
+    return data.tasks.filter(t => schedulable(t, date) || completedToday.has(t.id))
+      .map(task => ({ task, score: score(task) })).sort((a, b) => a.score - b.score || a.task.id.localeCompare(b.task.id))
+      .slice(0, 3).map(row => row.task);
+  }
   // Generated series: one task per series per day. Resume and Cantonese are
   // guaranteed (Cantonese keeps a reserved slot every day), then urgent
   // ordinary tasks, then open ordinary tasks, then English if a slot is left.
@@ -1646,6 +1662,7 @@ export function chooseDaily(
 export function normalizeData(data: AppData): AppData {
   return {
     version: 2,
+    ...(data.planSchedule ? { planSchedule: true } : {}),
     tasks: data.tasks.map((t) => ({
       id: t.id,
       title: t.title,

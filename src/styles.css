@@ -2635,3 +2635,13 @@ button.cantonese-timer-header {
 .cantonese-timer-block.is-open .cantonese-timer-chevron {
   transform: rotate(180deg);
 }
+.tutorial-input { display: block; width: 100%; margin-top: 7px; padding: 10px 12px; border: 1px solid #dedfd2; border-radius: 10px; background: #faf9f3; color: var(--ink); }
+.tutorial-item { display: flex; align-items: end; gap: 8px; margin: 12px 0; }
+.tutorial-item .form-field-label:first-child { flex: 1; min-width: 0; }
+.tutorial-item .form-field-label:nth-child(2) { width: 76px; }
+.tutorial-focus { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.tutorial-actions { margin-top: 22px; }
+.tutorial-columns { display: grid; grid-template-columns: minmax(0, 1fr) 62px 60px 26px; align-items: center; gap: 6px; margin: 8px 0; }
+.tutorial-columns .tutorial-input { min-width: 0; width: 100%; margin: 0; padding: 8px 5px; }
+.tutorial-column-labels { font-size: 11px; color: var(--muted); }
+.tutorial-columns .icon-button { min-width: 0; width: 26px; padding: 0; }

@@ -4,7 +4,6 @@ import {
   balance,
   canChangeMainline,
   cantoneseStreak,
-  MAINLINE_NAME,
   mainlineFor,
   monthBalance,
   weekStart,
@@ -12,6 +11,7 @@ import {
 } from "../domain.ts";
 import type { AppData, Mainline } from "../domain.ts";
 import { categoryIcon, KalamiIcon, Progress, shortDate } from "../components.tsx";
+import { defaultNames, savePlan, usePlan } from "../achievementNames.ts";
 
 const MAINLINES: Mainline[] = ["job", "course", "speech"];
 
@@ -25,13 +25,15 @@ export function AchievementPage({
   onMainline: (mode: Mainline) => void;
 }) {
   const week = weekStart(today);
+  const plan = usePlan();
+  const names = plan?.names ?? defaultNames;
   const stats = weekStats(data, week);
   const currentMonth = today.slice(0, 7);
   const monthTotal = monthBalance(data, currentMonth);
   const totalBalance = balance(data);
   const { streak, checkedInToday, owed, repayBy } = cantoneseStreak(data, today);
-  const mainline = mainlineFor(data, week);
-  const mainlineOpen = canChangeMainline(data, today);
+  const mainline = plan?.focus ?? mainlineFor(data, week);
+  const mainlineOpen = Boolean(plan) || canChangeMainline(data, today);
   return (
     <>
       <div className="week-row">
@@ -50,11 +52,11 @@ export function AchievementPage({
           <select
             value={mainline}
             disabled={!mainlineOpen}
-            onChange={(e) => onMainline(e.target.value as Mainline)}
+            onChange={(e) => { const focus = e.target.value as Mainline; if (plan) savePlan({ ...plan, focus }); else onMainline(focus); }}
           >
             {MAINLINES.map((mode) => (
               <option key={mode} value={mode}>
-                {MAINLINE_NAME[mode]}
+                {names[mode]}
               </option>
             ))}
           </select>
@@ -90,7 +92,16 @@ export function AchievementPage({
           </div>
         )}
       </details>
-      <section
+      {plan ? <><h2 className="section-title">待办项</h2>{MAINLINES.map(mode => {
+        const rows = plan.items[mode].map(item => ({ ...item, done: Math.min(item.frequency, data.completions.filter(c => c.week === week && c.category === mode && c.title === item.title).length) }));
+        const percent = rows.length ? Math.floor(rows.reduce((n, r) => n + r.done / r.frequency, 0) / rows.length * 100) : 0;
+        return <section className={`goal-card ${mode}`} key={mode}>
+          <div className="goal-heading"><span className="goal-icon">{categoryIcon(mode)}</span><h3>{names[mode]}</h3><span className="goal-value"><strong>{percent}%</strong><small>目标 {mode === plan.focus ? 100 : 60}%</small></span></div>
+          <Progress value={percent} label={`${names[mode]}本周进度`}/>
+          {rows.map(r => <p className="goal-note" key={r.id}>{r.title} · {r.done} / {r.frequency} 次</p>)}
+          {!rows.length && <p className="goal-note">暂无小任务，可在设置中重新查看教学添加。</p>}
+        </section>;
+      })}</> : <><section
         className={`goal-card streak ${streak > 0 ? "is-active" : ""} ${checkedInToday ? "is-checked" : ""}`}
         aria-label={`粤语连续打卡：${streak} 天`}
       >
@@ -120,7 +131,7 @@ export function AchievementPage({
       <section className="goal-card job">
         <div className="goal-heading">
           <span className="goal-icon">{categoryIcon("job")}</span>
-          <h3>香港揾工</h3>
+          <h3>{names.job}</h3>
           <span className="goal-value">
             <strong>{stats.jobPercent}%</strong>
             <small>已完成</small>
@@ -136,7 +147,7 @@ export function AchievementPage({
       <section className="goal-card speech">
         <div className="goal-heading">
           <span className="goal-icon">{categoryIcon("speech")}</span>
-          <h3>大胆说口语</h3>
+          <h3>{names.speech}</h3>
           <span className="goal-value">
             <strong>{stats.speechPercent}%</strong>
             <small>已完成</small>
@@ -147,7 +158,7 @@ export function AchievementPage({
       <section className="goal-card course">
         <div className="goal-heading">
           <span className="goal-icon">{categoryIcon("course")}</span>
-          <h3>课程</h3>
+          <h3>{names.course}</h3>
           <span className="goal-value">
             <strong>
               第{data.courseWeek}
@@ -161,6 +172,7 @@ export function AchievementPage({
           label="学期进度"
         />
       </section>
+      </>}
     </>
   );
 }

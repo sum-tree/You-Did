@@ -47,6 +47,14 @@ export default function App() {
   const app = useAppStore(() => setSettings(true));
   const { snapshot, data, today, update, setToast } = app;
   const [page, setPage] = useState<Page>("daily");
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("you-did:daily-intro") === "yes") {
+        sessionStorage.removeItem("you-did:daily-intro");
+        setToast("每天会随机分配 3 个任务到每日板块，其他任务在待办中。点击「自动安排」也可以手动调整。");
+      }
+    } catch { /* Local session storage may be unavailable. */ }
+  }, [setToast]);
   const [taskForm, setTaskForm, taskFormBase] = useDraft<Task | "new" | null>(
     snapshot,
     null,

@@ -490,6 +490,10 @@ export function SettingsSheet({
   return (
     <Modal {...sync} title="设置" close={close}>
       <div className="settings-section">
+        <h3>新手教学</h3>
+        <button className="outline-button" onClick={() => { close(); window.dispatchEvent(new Event("you-did:show-tutorial")); }}>重新查看教学</button>
+      </div>
+      <div className="settings-section">
         <h3>学期进度</h3>
         <p>共13周课程 + 2周考试；按实际教学周自动推进，也可手动微调。</p>
         <label className="course-setting">
