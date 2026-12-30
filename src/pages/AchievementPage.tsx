@@ -1,37 +1,41 @@
-import { ChevronDown, ChevronRight, Flame, Lock } from "lucide-react";
+import { ChevronDown, Lock } from "lucide-react";
 import {
   addDays,
-  balance,
   canChangeMainline,
-  cantoneseStreak,
   mainlineFor,
-  monthBalance,
   weekStart,
-  weekStats,
+  stageWeeks,
 } from "../domain.ts";
 import type { AppData, Mainline } from "../domain.ts";
-import { categoryIcon, KalamiIcon, Progress, shortDate } from "../components.tsx";
-import { defaultNames, savePlan, usePlan } from "../achievementNames.ts";
+import { categoryIcon, Progress, shortDate } from "../components.tsx";
+import { archivedIds, focusFirst } from "../mainlines.ts";
+import type { Update } from "../useAppStore.ts";
+import { defaultNames } from "../achievementNames.ts";
+
+import { useAchievementOrder } from "../useAchievementOrder.ts";
+import { checkinHistory } from "../checkinHistory.ts";
+import { CheckinGraph } from "./CheckinGraphs.tsx";
 
 const MAINLINES: Mainline[] = ["job", "course", "speech"];
 
 export function AchievementPage({
   data,
   today,
+  update,
   onMainline,
 }: {
   data: AppData;
   today: string;
+  update: Update;
   onMainline: (mode: Mainline) => void;
 }) {
   const week = weekStart(today);
-  const plan = usePlan();
+  const plan = data.lines?.plan;
+  const closed = archivedIds(data);
+  const current = data.completions.filter(c => !closed.has(c.taskId));
+  const history = checkinHistory(current, today);
   const names = plan?.names ?? defaultNames;
-  const stats = weekStats(data, week);
-  const currentMonth = today.slice(0, 7);
-  const monthTotal = monthBalance(data, currentMonth);
-  const totalBalance = balance(data);
-  const { streak, checkedInToday, owed, repayBy } = cantoneseStreak(data, today);
+  const { order, list, move, warning } = useAchievementOrder(data.lines?.order ?? MAINLINES, update);
   const mainline = plan?.focus ?? mainlineFor(data, week);
   const mainlineOpen = Boolean(plan) || canChangeMainline(data, today);
   return (
@@ -43,16 +47,16 @@ export function AchievementPage({
         <label
           className={`mainline-chip ${mainlineOpen ? "" : "locked"}`}
           title={
-            mainlineOpen
+            plan ? "选择本周重点，同优先级时优先安排" : mainlineOpen
               ? "本周主线：完成揾工任务前可更换"
               : "本周已完成揾工任务，主线已锁定"
           }
         >
-          <span className="visually-hidden">本周主线</span>
+          <span className="visually-hidden">本周重点</span>
           <select
             value={mainline}
             disabled={!mainlineOpen}
-            onChange={(e) => { const focus = e.target.value as Mainline; if (plan) savePlan({ ...plan, focus }); else onMainline(focus); }}
+            onChange={(e) => { const focus = e.target.value as Mainline; if (plan) void update(p => ({ ...p, lines: { ...p.lines!, order: focusFirst(p.lines!.order, focus), plan: { ...p.lines!.plan!, focus } } })); else onMainline(focus); }}
           >
             {MAINLINES.map((mode) => (
               <option key={mode} value={mode}>
@@ -63,116 +67,44 @@ export function AchievementPage({
           {mainlineOpen ? <ChevronDown size={13} /> : <Lock size={12} />}
         </label>
       </div>
-      <details className="reward-history balance-panel">
-        <summary>
-          <KalamiIcon size={18} />
-          我的卡拉米
-          <span className="balance-summary-values">
-            <strong>{monthTotal}</strong>
-            <small>/ 累计 {totalBalance}</small>
-          </span>
-          <ChevronRight size={16} />
-        </summary>
-        {data.rewards.length === 0 ? (
-          <p>暂无奖励记录。</p>
-        ) : (
-          <div className="balance-history-scroll">
-            {data.rewards
-              .slice()
-              .reverse()
-              .map((reward) => (
-                <div key={reward.id}>
-                  <span>
-                    {reward.label}
-                    <small>{shortDate(reward.date)}</small>
-                  </span>
-                  <strong>+{reward.amount}</strong>
-                </div>
-              ))}
+      <h2 className="section-title">本周成就</h2>
+      {warning && <p role="status">{warning}</p>}
+      <div ref={list} className="achievement-list">
+      {order.map((mode, index) => {
+        const stage = plan?.stages?.[mode];
+        const progress = stage && stageWeeks(stage.start, stage.end, today);
+        const completed = current.filter(c => c.week === week && c.category === mode);
+        const items = plan?.items[mode] ?? [];
+        return <section className={`goal-card achievement-line ${mode}`} key={mode}
+          tabIndex={0} aria-label={names[mode]} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          title="长按拖动排序，或按 Alt + ↑ / ↓ 调整顺序"
+          onContextMenu={e => e.preventDefault()}
+          onKeyDown={e => {
+            if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+              e.preventDefault();
+              move(index, index + (e.key === "ArrowUp" ? -1 : 1));
+            }
+          }}>
+          <div className="goal-heading">
+            <span className="goal-icon">{categoryIcon(mode)}</span>
+            <h3>{names[mode]}</h3>
+            {mode === mainline && <span className="line-focus">本周重点</span>}
           </div>
-        )}
-      </details>
-      {plan ? <><h2 className="section-title">待办项</h2>{MAINLINES.map(mode => {
-        const rows = plan.items[mode].map(item => ({ ...item, done: Math.min(item.frequency, data.completions.filter(c => c.week === week && c.category === mode && c.title === item.title).length) }));
-        const percent = rows.length ? Math.floor(rows.reduce((n, r) => n + r.done / r.frequency, 0) / rows.length * 100) : 0;
-        return <section className={`goal-card ${mode}`} key={mode}>
-          <div className="goal-heading"><span className="goal-icon">{categoryIcon(mode)}</span><h3>{names[mode]}</h3><span className="goal-value"><strong>{percent}%</strong><small>目标 {mode === plan.focus ? 100 : 60}%</small></span></div>
-          <Progress value={percent} label={`${names[mode]}本周进度`}/>
-          {rows.map(r => <p className="goal-note" key={r.id}>{r.title} · {r.done} / {r.frequency} 次</p>)}
-          {!rows.length && <p className="goal-note">暂无小任务，可在设置中重新查看教学添加。</p>}
+          {stage && progress && <div className="stage-progress">
+            {today >= stage.start && <>
+            <div className="section-heading">
+              <strong>{today > stage.end ? "阶段已结束" : `第 ${progress.current} 周`}</strong>
+              <small>共 {progress.total} 周</small>
+            </div>
+            <Progress value={progress.current / progress.total * 100} label={names[mode] + "周次进度"}/>
+            </>}
+            <small>{stage.start.replaceAll("-", ".")} — {stage.end.replaceAll("-", ".")}</small>
+          </div>}
+          {completed.length > 0 && <p className="goal-note">本周已完成 {completed.length} 项{mode === "course" && names[mode] === defaultNames.course ? "作业" : "任务"}</p>}
+          {items.length > 0 && <CheckinGraph history={history} category={mode}/>}
         </section>;
-      })}</> : <><section
-        className={`goal-card streak ${streak > 0 ? "is-active" : ""} ${checkedInToday ? "is-checked" : ""}`}
-        aria-label={`粤语连续打卡：${streak} 天`}
-      >
-        <div className="goal-heading streak-heading">
-          <span className="goal-icon">
-            <Flame size={20} />
-          </span>
-          <h3>粤语连续打卡</h3>
-          <span className="goal-value">
-            <strong>
-              {streak}
-              <small> 天</small>
-            </strong>
-            <small>
-              {owed > 0 && repayBy
-                ? `欠${owed}天 · ${shortDate(repayBy)}前补上`
-                : checkedInToday
-                  ? "今日已打卡"
-                  : streak > 0
-                    ? "今日待打卡"
-                    : "暂无打卡"}
-            </small>
-          </span>
-        </div>
-      </section>
-      <h2 className="section-title">待办项</h2>
-      <section className="goal-card job">
-        <div className="goal-heading">
-          <span className="goal-icon">{categoryIcon("job")}</span>
-          <h3>{names.job}</h3>
-          <span className="goal-value">
-            <strong>{stats.jobPercent}%</strong>
-            <small>已完成</small>
-          </span>
-        </div>
-        <Progress value={stats.jobPercent} label="香港揾工本周进度" />
-        <p className="goal-note">
-          投递 {Math.min(stats.resumes, stats.jobTarget)} / {stats.jobTarget} 份
-          {stats.interviewTotal > 0 &&
-            ` · 测试/面试 ${stats.interviewDone} / ${stats.interviewTotal}`}
-        </p>
-      </section>
-      <section className="goal-card speech">
-        <div className="goal-heading">
-          <span className="goal-icon">{categoryIcon("speech")}</span>
-          <h3>{names.speech}</h3>
-          <span className="goal-value">
-            <strong>{stats.speechPercent}%</strong>
-            <small>已完成</small>
-          </span>
-        </div>
-        <Progress value={stats.speechPercent} label="大胆说口语本周进度" />
-      </section>
-      <section className="goal-card course">
-        <div className="goal-heading">
-          <span className="goal-icon">{categoryIcon("course")}</span>
-          <h3>{names.course}</h3>
-          <span className="goal-value">
-            <strong>
-              第{data.courseWeek}
-              <small> / 15周</small>
-            </strong>
-            <small>已完成</small>
-          </span>
-        </div>
-        <Progress
-          value={Math.round((data.courseWeek / 15) * 100)}
-          label="学期进度"
-        />
-      </section>
-      </>}
+      })}
+      </div>
     </>
   );
 }

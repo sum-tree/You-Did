@@ -38,9 +38,10 @@ export function CalendarPage({
     setMonth(localDate(d));
   };
 
+  const schedule = data.lines?.plan;
   const itemsByDate = useMemo(
-    () => calendarDayItems(data, today, showAllTasks),
-    [data, today, showAllTasks],
+    () => calendarDayItems(data, today, showAllTasks, schedule),
+    [data, today, showAllTasks, schedule],
   );
 
   return (

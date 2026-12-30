@@ -1,3 +1,6 @@
+import { archivedIds, focusFirst, validLines, type Lines } from "./mainlines.ts";
+import type { Plan } from "./achievementNames.ts";
+type Schedule = Mainline | Pick<Plan, "focus" | "items"> | null;
 export type Category = "job" | "speech" | "course";
 export type Contribution =
   | "resume"
@@ -37,6 +40,8 @@ export interface Completion {
   week: string;
 }
 export interface Reward {
+  retained?: true;
+  legacyV1?: true;
   id: string;
   amount: number;
   label: string;
@@ -59,6 +64,7 @@ export const MAINLINE_NAME: Record<Mainline, string> = {
   speech: "大胆说口语",
 };
 export interface AppData {
+  lines?: Lines;
   planSchedule?: boolean;
   // 2: reward rules of PRD v0.6. Version 1 records are recomputed on load.
   version: 2;
@@ -157,6 +163,14 @@ export function validDate(value: unknown): value is string {
     !Number.isNaN(dateObject(value).getTime()) &&
     localDate(dateObject(value)) === value
   );
+}
+export function stageWeeks(start: string, end: string, today: string) {
+  // Local Mondays can be an hour apart from a whole number of weeks across DST.
+  const first = dateObject(weekStart(start)).getTime();
+  const index = (date: string) => 1 + Math.round((dateObject(weekStart(date)).getTime() - first) / 604800000);
+  const total = index(end);
+  const current = today < start ? 0 : today > end ? total : index(today);
+  return { total, current };
 }
 // Tests and interviews both must be finished for the weekly job goal.
 const gatesJob = (kind: Contribution) => kind === "interview" || kind === "test";
@@ -571,6 +585,7 @@ export function uncompleteTask(
   id: string,
   date: string,
 ): AppData {
+  if (archivedIds(data).has(id)) return data;
   const record = data.completions.find((item) => item.taskId === id);
   const task = data.tasks.find((item) => item.id === id);
   if (!record || !task || record.date !== date || task.status !== "done")
@@ -611,7 +626,7 @@ export function uncompleteTask(
     : record.kind !== "listening" && !stats.speechComplete;
   const maxTier = job ? stats.jobTiers : stats.speechTiers;
   const revoked = (reward: Reward) => {
-    if (reward.date !== date || reward.week !== week) return false;
+    if (reward.retained || reward.date !== date || reward.week !== week) return false;
     if (reward.id === `goal:${week}:${category}`) return goalLost;
     const prefix = `bonus:${week}:${category}:`;
     if (!reward.id.startsWith(prefix)) return false;
@@ -1023,6 +1038,7 @@ export function calendarDayItems(
   data: AppData,
   today: string,
   showAllTasks = false,
+  schedule?: Schedule,
 ): Map<string, CalendarDisplayItem[]> {
   const map = new Map<string, CalendarDisplayItem[]>();
   const eventTitlesByDate = new Map<string, Set<string>>();
@@ -1091,7 +1107,7 @@ export function calendarDayItems(
     addTaskOnDate(task.dueDate, task, false, "截止任务");
   }
 
-  for (const task of dailyTasks(data, today)) {
+  for (const task of dailyTasks(data, today, schedule)) {
     if (task.status === "open") {
       addTaskOnDate(
         today,
@@ -1129,9 +1145,9 @@ function speechRank(a: Task, b: Task): number {
 function prioritySort(a: Task, b: Task) {
   return (
     a.priority - b.priority ||
-    speechRank(a, b) ||
     (a.dueDate || "9999").localeCompare(b.dueDate || "9999") ||
     a.createdAt.localeCompare(b.createdAt) ||
+    Number(a.kind === "english") - Number(b.kind === "english") ||
     a.id.localeCompare(b.id)
   );
 }
@@ -1244,7 +1260,8 @@ export function setMainline(
   if (!canChangeMainline(data, date)) return data;
   if (data.mainline?.[week] === mode) return data;
   const mainline = { ...mainlineEntries(data, week), [week]: mode };
-  return ensureWeek({ ...data, mainline }, date);
+  const lines = data.lines;
+  return ensureWeek({ ...data, mainline, ...(lines ? { lines: { ...lines, order: focusFirst(lines.order, mode) } } : {}) }, date);
 }
 // Next step of the course-week job cycle: search when applications have caught up
 // with twice the searches, otherwise apply; stops once 14 applications are in.
@@ -1406,6 +1423,9 @@ export function schedulable(task: Task, date: string): boolean {
       (!!task.dueDate && task.dueDate <= date))
   );
 }
+export function eligibleForDay(task: Task, date: string): boolean {
+  return schedulable(task, date) || Boolean(task.status === "open" && task.dueDate && task.dueDate <= addDays(date, 2));
+}
 
 // Clean up duplicate non-generated open tasks (e.g. accidentally added twice),
 // and purge legacy auto-archived generated tasks / duplicate archived items from "已清空".
@@ -1484,7 +1504,9 @@ export function poolTasks(
 ): Task[] {
   const week = weekStart(date);
   const isArchived = statusFilter === "archived" || weekView === "archived";
+  const closed = archivedIds(data);
   return data.tasks.filter((task) => {
+    if (closed.has(task.id)) return false;
     if (categoryFilter !== "all" && task.category !== categoryFilter) return false;
     if (isArchived) return task.status === "archived";
     if (statusFilter === "done") {
@@ -1508,12 +1530,8 @@ export function poolTasks(
         : task.plannedWeek < week;
   });
 }
-export function dailyTasks(data: AppData, date: string): Task[] {
-  const currentWeek = weekStart(date);
-  const open = data.tasks.filter((task) => schedulable(task, date));
-  const urgent = open
-    .filter((task) => task.dueDate && task.dueDate <= date)
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || prioritySort(a, b));
+export function dailyTasks(data: AppData, date: string, schedule?: Schedule): Task[] {
+  const open = data.tasks.filter(task => eligibleForDay(task, date));
   const manual = data.daily[date];
   if (manual !== undefined) {
     // Explicit selection takes precedence; all urgent tasks remain in the reminder area.
@@ -1522,78 +1540,82 @@ export function dailyTasks(data: AppData, date: string): Task[] {
       .filter((task): task is Task => Boolean(task))
       .sort((a, b) => a.priority - b.priority || speechRank(a, b));
   }
-  if (data.planSchedule) {
-    // A stable daily draw keeps the list in place while tasks are completed.
-    const completedToday = new Set(data.completions.filter(c => c.date === date).map(c => c.taskId));
-    const score = (task: Task) => {
-      let hash = 2166136261;
-      for (const ch of `${date}:${task.id}`) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
-      hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d) >>> 0;
-      hash = Math.imul(hash ^ (hash >>> 15), 0x846ca68b) >>> 0;
-      const u = ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
-      return -Math.log(Math.max(u, 1 / 4294967296)) / [4, 2, 1][task.priority];
-    };
-    return data.tasks.filter(t => schedulable(t, date) || completedToday.has(t.id))
-      .map(task => ({ task, score: score(task) })).sort((a, b) => a.score - b.score || a.task.id.localeCompare(b.task.id))
-      .slice(0, 3).map(row => row.task);
+  const week = weekStart(date);
+  const plan = typeof schedule === "object" ? schedule : null;
+  const focus = typeof schedule === "string" ? schedule : plan?.focus ?? mainlineFor(data, week);
+  const cutoff = addDays(date, 2);
+  const near = (task: Task) => task.dueDate && task.dueDate <= cutoff ? task.dueDate : "9999";
+  const compare = (a: Task, b: Task) =>
+    near(a).localeCompare(near(b)) ||
+    a.priority - b.priority ||
+    Number(b.category === focus) - Number(a.category === focus) ||
+    prioritySort(a, b);
+
+  // A completed task still uses today's slot. The remaining weekly copies
+  // of that habit must not be offered again until tomorrow.
+  const closed = archivedIds(data);
+  const done = data.completions.filter(c => c.date === date && !closed.has(c.taskId));
+  const slots = Math.max(0, 3 - done.length);
+  if (!slots) return [];
+  const seen = new Set<string>();
+  const titles = new Set<string>();
+  const habitTitle = (t: Task | Completion) => t.category + ":" + t.title.trim();
+  const habitKey = (t: Task | Completion) => {
+    const id = "taskId" in t ? t.taskId : t.id;
+    const series = seriesOf(id);
+    if (series && CYCLE_SERIES.includes(series)) return "cycle";
+    if (series) return "auto:" + series;
+    return /^plan:(.+):\d{4}-\d{2}-\d{2}:\d+$/.exec(id)?.[1];
+  };
+  // Lowering a weekly frequency must not erase saved tasks or manual choices.
+  const remaining = new Map<string, number>();
+  if (plan) {
+    for (const item of Object.values(plan.items).flat()) remaining.set(item.id, item.frequency);
+    for (const record of data.completions) {
+      if (record.week !== week || closed.has(record.taskId)) continue;
+      const key = habitKey(record);
+      if (!key) continue;
+      const id = seriesOf(record.taskId)
+        ? plan.items[record.category].find(item => item.title === record.title)?.id
+        : key;
+      if (id && remaining.has(id)) remaining.set(id, remaining.get(id)! - 1);
+    }
   }
-  // Generated series: one task per series per day. Resume and Cantonese are
-  // guaranteed (Cantonese keeps a reserved slot every day), then urgent
-  // ordinary tasks, then open ordinary tasks, then English if a slot is left.
-  const doneToday = new Set(
-    data.completions
-      .filter((item) => item.date === date)
-      .map((item) => seriesOf(item.taskId)),
-  );
-  const next = (series: Series) =>
-    doneToday.has(series)
-      ? undefined
-      : open
-          .filter(
-            (task) =>
-              seriesOf(task.id) === series && task.plannedWeek === currentWeek,
-          )
-          .sort((a, b) => a.id.localeCompare(b.id))[0];
+  for (const record of done) {
+    const key = habitKey(record);
+    if (key) { seen.add(key); titles.add(habitTitle(record)); }
+  }
+
+  // Keep the ordering prerequisites of the built-in weekly series.
+  const cycle = cycleNext(data, open, week);
+  const englishReady = data.completions.filter(c => c.week === week && c.kind === "cantonese").length >= 2;
   const picked: Task[] = [];
-  // Course weeks run the search/apply cycle instead of the x5 series; one step a day.
-  const resume =
-    mainlineFor(data, currentWeek) === "course"
-      ? CYCLE_SERIES.some((series) => doneToday.has(series))
-        ? undefined
-        : cycleNext(data, open, currentWeek)
-      : next("resume");
-  if (resume) picked.push(resume);
-  const cantonese = next("cantonese");
-  const urgentLimit = cantonese ? 2 : 3;
-  for (const task of urgent.filter((task) => !isGenerated(task))) {
-    if (picked.length >= urgentLimit) break;
+  for (const task of open.sort(compare)) {
+    const series = seriesOf(task.id);
+    if (series && CYCLE_SERIES.includes(series) && task !== cycle) continue;
+    if (series === "english" && !englishReady && !data.planSchedule && near(task) === "9999") continue;
+    const key = habitKey(task);
+    if (key) {
+      if (seen.has(key) || titles.has(habitTitle(task))) continue;
+      const id = series ? plan?.items[task.category].find(item => item.title === task.title)?.id : key;
+      if (id && (remaining.get(id) ?? Infinity) <= 0) continue;
+      seen.add(key);
+      titles.add(habitTitle(task));
+    }
     picked.push(task);
+    if (picked.length === slots) break;
   }
-  for (const task of open
-    .filter((task) => !isGenerated(task) && task.plannedWeek <= currentWeek)
-    .sort(prioritySort)) {
-    if (picked.length >= 2) break;
-    if (!picked.includes(task)) picked.push(task);
-  }
-  if (cantonese) picked.push(cantonese);
-  const cantoneseDoneCount = data.completions.filter(
-    (item) => item.week === currentWeek && item.kind === "cantonese",
-  ).length;
-  const english =
-    doneToday.has("english") || cantoneseDoneCount < 2
-      ? undefined
-      : next("english");
-  if (english && picked.length < 3) picked.push(english);
-  return picked.sort((a, b) => a.priority - b.priority || speechRank(a, b));
+  return picked;
 }
 // Open core tasks first, then tasks actually completed that day; each ID appears once.
-export function dailyView(data: AppData, date: string): Task[] {
-  const view = dailyTasks(data, date);
+export function dailyView(data: AppData, date: string, schedule?: Schedule): Task[] {
+  const closed = archivedIds(data);
+  const view = dailyTasks(data, date, schedule);
   const seen = new Set(view.map((task) => task.id));
   const tasks = new Map(data.tasks.map((task) => [task.id, task]));
   for (const item of data.completions) {
     const task = tasks.get(item.taskId);
-    if (item.date !== date || !task || seen.has(task.id)) continue;
+    if (item.date !== date || !task || seen.has(task.id) || closed.has(task.id)) continue;
     seen.add(task.id);
     view.push(task);
   }
@@ -1609,7 +1631,7 @@ export function chooserCandidates(
   selection: string[] = [],
 ): Task[] {
   const currentWeek = weekStart(date);
-  const open = data.tasks.filter((task) => schedulable(task, date));
+  const open = data.tasks.filter((task) => eligibleForDay(task, date));
   const picked = new Map<Series, Task>();
   // The course-week cycle offers only its next step (or a step already selected).
   const cycleTask =
@@ -1647,7 +1669,7 @@ export function chooseDaily(
 ): AppData {
   const eligible = new Set(
     data.tasks
-      .filter((task) => schedulable(task, date))
+      .filter((task) => eligibleForDay(task, date))
       .map((task) => task.id),
   );
   return {
@@ -1662,12 +1684,14 @@ export function chooseDaily(
 export function normalizeData(data: AppData): AppData {
   return {
     version: 2,
+    ...(data.lines ? { lines: structuredClone(data.lines) } : {}),
+    ...(data.mainline ? { mainline: { ...data.mainline } } : {}),
     ...(data.planSchedule ? { planSchedule: true } : {}),
     tasks: data.tasks.map((t) => ({
       id: t.id,
       title: t.title,
       category: t.category,
-      priority: isGenerated(t) && t.priority === 0 ? 1 : t.priority,
+      priority: t.status === "open" && isGenerated(t) && t.priority === 0 ? 1 : t.priority,
       dueDate: t.dueDate,
       plannedWeek: t.plannedWeek,
       kind: t.kind,
@@ -1696,6 +1720,8 @@ export function normalizeData(data: AppData): AppData {
     })),
     rewards: data.rewards.map((r) => ({
       id: r.id,
+      ...(r.retained ? {retained: true as const} : {}),
+      ...(r.legacyV1 ? {legacyV1: true as const} : {}),
       amount: r.amount,
       label: r.label,
       date: r.date,
@@ -1822,6 +1848,8 @@ function validateRecord(value: unknown, version: 1 | 2): boolean {
       (r) =>
         r &&
         text(r.id, 150) &&
+        (r.retained === undefined || (version === 2 && r.retained === true && /^(goal|bonus):/.test(r.id))) &&
+        (r.legacyV1 === undefined || r.legacyV1 === true) &&
         text(r.label) &&
         typeof r.amount === "number" &&
         Number.isSafeInteger(r.amount) &&
@@ -1895,7 +1923,7 @@ function validateRecord(value: unknown, version: 1 | 2): boolean {
       task.amount !== completion.amount ||
       !reward ||
       (reward.amount !==
-        (version === 1 ? 5 : taskReward(task, completion.date)) &&
+        (version === 1 || reward.legacyV1 ? 5 : taskReward(task, completion.date)) &&
         // Applications completed before per-application rewards earned 4.
         !(version === 2 &&
           task.kind === "resume" &&
@@ -1919,6 +1947,8 @@ function validateRecord(value: unknown, version: 1 | 2): boolean {
   }
   for (const reward of d.rewards) {
     if (weekStart(reward.date) !== reward.week) return false;
+    if (version === 2 && /^retained:[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(reward.id)
+      && reward.label === "已删除主线的任务奖励") continue;
     if (reward.id.startsWith("task:")) {
       if (!completions.has(reward.id.slice(5))) return false;
       continue;
@@ -1930,14 +1960,13 @@ function validateRecord(value: unknown, version: 1 | 2): boolean {
     const match = goal ?? bonus;
     if (!match || match[1] !== reward.week) return false;
     const week = totals.get(reward.week);
-    if (!week) return false;
     const category = match[2] as "job" | "speech";
     // Added interviews can lower present progress after a legitimate reward was earned.
     // Only immutable quantities can be checked; do not require the current goal to be complete.
     // Speaking goals granted before the 4+2 rule used 2 sessions + 9 questions;
     // either rule is accepted so earlier weeks' rewards stay valid.
     const mode = mainlineFor(d as AppData, reward.week);
-    if (
+    if (!reward.retained && (!week || (
       category === "job"
         ? week.resumes < mainlineJobTarget(mode)
         : (week.cantonese < 2 || week.english < 9) &&
@@ -1947,22 +1976,22 @@ function validateRecord(value: unknown, version: 1 | 2): boolean {
               d.tasks,
             ),
           )
-    )
+    )))
       return false;
     if (goal) {
-      if (reward.amount !== (version === 1 ? 20 : GOAL_REWARD[category]))
+      if (reward.amount !== (version === 1 || reward.legacyV1 ? 20 : GOAL_REWARD[category]))
         return false;
     } else {
       const tier = Number(match[3]);
       const maxTier =
         category === "job"
-          ? mainlineJobTiers(mode, week.resumes)
-          : Math.floor(week.listening / 10);
+          ? mainlineJobTiers(mode, week?.resumes ?? 0)
+          : Math.floor((week?.listening ?? 0) / 10);
       if (
         !Number.isSafeInteger(tier) ||
-        tier > maxTier ||
+        (!reward.retained && tier > maxTier) ||
         reward.amount !==
-          (version === 1
+          (version === 1 || reward.legacyV1
             ? category === "job"
               ? 10
               : 5
@@ -1975,15 +2004,21 @@ function validateRecord(value: unknown, version: 1 | 2): boolean {
   return true;
 }
 export function validateData(value: unknown): value is AppData {
-  return validateRecord(value, 2);
+  if (!validateRecord(value, 2)) return false;
+  const data = value as AppData;
+  return data.lines === undefined || validLines(data.lines, data.tasks);
 }
 // Loads current records as they are; version 1 records are checked against the
 // old rules and then recomputed under the current table, as the user chose.
 // Old interview tasks titled as tests or written exams become `test`.
-export function upgradeData(value: unknown): AppData | null {
+export function upgradeData(value: unknown, preserveAwards = false): AppData | null {
   if (validateData(value)) return value;
   if (!validateRecord(value, 1)) return null;
   const legacy = value as Omit<AppData, "version">;
+  if (preserveAwards) {
+    const kept = { ...legacy, version: 2, rewards: legacy.rewards.map(r => ({ ...r, legacyV1: true })) };
+    return validateData(kept) ? kept : null;
+  }
   const kindOf = (task: Task): Contribution =>
     task.kind === "interview" &&
     inferContribution(task.title, "job").kind === "test"

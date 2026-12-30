@@ -254,7 +254,7 @@ test("moving deadlines earlier than next week sets them to next Monday", () => {
   assert.equal(data.tasks[0].dueDate, "2026-10-19");
   assert.equal(data.tasks[1].dueDate, "2026-11-10");
 });
-test("automatic daily planning chooses two tasks by priority, then deadline", () => {
+test("automatic daily planning fills up to three slots", () => {
   const data = dataWith(
     task("low", "none", 1, { priority: 2 }),
     task("p0later", "none", 1, { priority: 0, dueDate: "2026-10-16" }),
@@ -262,7 +262,7 @@ test("automatic daily planning chooses two tasks by priority, then deadline", ()
   );
   assert.deepEqual(
     dailyTasks(data, day).map((t) => t.id),
-    ["p0earlier", "p0later"],
+    ["p0earlier", "p0later", "low"],
   );
 });
 test("overdue tasks take precedence and daily list never exceeds three", () => {
@@ -602,7 +602,7 @@ test("each series appears once a day and English waits for Cantonese", () => {
     [auto("resume", 2), auto("cantonese", 3), auto("english", 1)],
   );
 });
-test("resume and Cantonese stay guaranteed when ordinary tasks are overdue", () => {
+test("overdue tasks outrank built-in weekly series", () => {
   const data = ensureWeek(
     dataWith(
       ...[1, 2, 3].map((i) => task(`u${i}`, "none", 1, { dueDate: addDays(day, -i) })),
@@ -611,7 +611,7 @@ test("resume and Cantonese stay guaranteed when ordinary tasks are overdue", () 
   );
   assert.deepEqual(
     dailyTasks(data, day).map((t) => t.id),
-    [auto("resume", 1), "u3", auto("cantonese", 1)],
+    ["u3", "u2", "u1"],
   );
 });
 test("manual planning ignores the weekly series rules", () => {
@@ -2052,4 +2052,33 @@ test("a missed Cantonese day can be repaid within 3 days, never banked ahead", (
     checkedInToday: false,
     owed: 0,
   });
+});
+
+test("two-day cutoff outranks priority across weeks, then P0 outranks focus", () => {
+  const sunday = "2026-10-18";
+  const data = { ...dataWith(
+    task("near", "none", 1, { priority: 2, dueDate: "2026-10-20", plannedWeek: "2026-10-19" }),
+    task("later", "none", 1, { priority: 2, dueDate: "2026-10-21" }),
+    task("p0", "none", 1, { priority: 0 }),
+    task("other"), task("focus", "english"),
+  ), planSchedule: true };
+  assert.deepEqual(dailyTasks(data, sunday, "speech").map(t => t.id), ["near", "p0", "focus"]);
+  assert.deepEqual(dailyTasks(data, sunday, "course").map(t => t.id), ["near", "p0", "other"]);
+});
+test("focus breaks equal-deadline ties after priority", () => {
+  const data = dataWith(task("other","none",1,{dueDate:day}), task("focus","resume",1,{dueDate:day}),
+    task("first","none",1,{priority:0,dueDate:day}));
+  assert.deepEqual(dailyTasks(data, day,"job").map(t=>t.id),["first","focus","other"]);
+});
+test("no repeated habit before or after completion, even following a rename", () => {
+  const ids = [0,1,2].map(i => `plan:a:${day}:${i}`);
+  const data = { ...dataWith(...ids.map(id => task(id,"none",1,{title:"阅读",priority:0})),
+    task("b"), task("c"), task("d")), planSchedule:true };
+  assert.deepEqual(dailyTasks(data, day).map(t=>t.id),[ids[0],"b","c"]);
+  const done = completeTask(data, ids[0], day);
+  done.tasks.filter(t => ids.includes(t.id) && t.status === "open").forEach(t => t.title = "读书");
+  assert.deepEqual(dailyTasks(done,day).map(t=>t.id),["b","c"]);
+  assert.equal(dailyView(done,day).length,3);
+  assert.equal(dailyTasks(done,addDays(day,1))[0].id,ids[1]);
+  assert.equal(dailyTasks(chooseDaily(data,day,ids),day).length,3);
 });

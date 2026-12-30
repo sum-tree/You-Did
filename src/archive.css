@@ -1,0 +1,32 @@
+.archive-demo { padding-bottom: 28px; }
+.archive-ui h1, .archive-ui h3, .archive-ui span { overflow-wrap: anywhere; }
+.archive-ui h2 { font-size: 15px; margin: 23px 0 8px; }
+.archive-ui p { color: #687464; font-size: 12px; line-height: 1.75; margin: 12px 0; }
+.archive-ui .segmented-control { margin-top: 14px; }
+.archive-ui .segment-btn { min-height: 34px; }
+.archive-ui .goal-heading { margin-bottom: 6px; }
+.archive-ui .goal-heading h3 { font-size: 16px; }
+.archive-ui .goal-card { margin-top: 14px; }
+.archive-ui .goal-card p { margin: 8px 0 10px; }
+.archive-row, .archive-stats, .archive-option { display:flex; align-items:center; justify-content:space-between; gap:9px; }
+.archive-stats { border-top:1px solid var(--line); padding-top:12px; color:#687464; font-size:12px; }
+.archive-stats b { font-size:21px; color:var(--ink); margin-right:3px; }
+.archive-option { width:100%; padding:17px 13px; margin:10px 0; border-radius:15px; background:#fffefa; border:1px solid #e3e5d9; color:#56714a; text-align:left; }
+.archive-option:hover { background:#f0f4e9; }
+.archive-option span, .archive-task span { flex:1; }
+.archive-option strong { color:var(--ink); font-size:14px; }
+.archive-option small { display:block; margin-top:5px; color:#687464; line-height:1.6; }
+.archive-option svg:last-child { width:16px; }
+.archive-task { font-size:13px; border-bottom:1px solid var(--line); padding:12px 0; }
+.archive-task small, .archive-task svg { color:#697c60; }
+.archive-ui .primary { font-size:14px; margin-top:18px; }
+.archive-ui .primary:disabled { opacity:.45; }
+.archive-ui .text-button { padding-inline:0; }
+
+.archive-row > .text-button { flex-shrink: 0; }
+.sheet .archive-ui h1 { font-size: 21px; margin: 10px 0; }
+.sheet .archive-ui .archive-task small { flex-shrink: 0; }
+
+.archive-entry .archive-option { flex: 1; min-width: 0; }
+.archive-entry .archive-delete { color: #aa453a; flex-shrink: 0; }
+.archive-entry p { overflow-wrap: anywhere; }

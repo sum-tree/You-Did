@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   CalendarDays,
   Check,
   ListTodo,
   Plus,
-  Settings2,
+  Settings,
   Trophy,
 } from "lucide-react";
 import {
@@ -42,16 +42,17 @@ import { KalamiPage } from "./pages/KalamiPage.tsx";
 // Bottom navigation tabs: 成就, 每日, 日历, 卡拉米; pool (待办) lives under daily.
 type Page = "achievement" | "daily" | "calendar" | "kalami" | "pool";
 
-export default function App() {
+export default function App({ tutorial }: { tutorial?: (addTask: () => void) => ReactNode }) {
   const [settings, setSettings] = useState(false);
   const app = useAppStore(() => setSettings(true));
   const { snapshot, data, today, update, setToast } = app;
+  const schedule = data.lines?.plan;
   const [page, setPage] = useState<Page>("daily");
   useEffect(() => {
     try {
       if (sessionStorage.getItem("you-did:daily-intro") === "yes") {
         sessionStorage.removeItem("you-did:daily-intro");
-        setToast("每天会随机分配 3 个任务到每日板块，其他任务在待办中。点击「自动安排」也可以手动调整。");
+        setToast("每天自动安排最多 3 项，优先安排已逾期和两天内到期的任务，再按优先级和本周重点安排。可点「手动安排」调整。");
       }
     } catch { /* Local session storage may be unavailable. */ }
   }, [setToast]);
@@ -98,7 +99,8 @@ export default function App() {
       }
       const result = await update((previous) => {
         const undone = uncompleteTask(previous, task.id, date);
-        const currentDaily = undone.daily[date] ?? dailyTasks(previous, date).map((t) => t.id);
+        const currentDaily = undone.daily[date];
+        if (!currentDaily) return undone;
         const nextDaily = currentDaily.includes(task.id)
           ? currentDaily
           : [task.id, ...currentDaily];
@@ -167,7 +169,7 @@ export default function App() {
       let next = saveTask(previous, task, date);
       if (todaySelected) {
         next = chooseDaily(next, date, [
-          ...dailyTasks(previous, date).map((item) => item.id),
+          ...dailyTasks(previous, date, schedule).map((item) => item.id),
           task.id,
         ]);
       }
@@ -218,7 +220,8 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "instant" });
   };
   return (
-    <div className="app-shell">
+    <div className={tutorial ? undefined : "app-shell"}>
+      {tutorial ? tutorial(() => setTaskForm("new")) : <>
       <header className="app-header">
         <a
           className="wordmark"
@@ -236,20 +239,20 @@ export default function App() {
         <div className="header-actions">
           <button
             className={`coin-pill ${page === "kalami" ? "active" : ""}`}
-            aria-label={`卡拉米：本月 ${monthBalance(data, today.slice(0, 7))}，累计 ${balance(data)}`}
+            aria-label={`卡拉米：本月 ${monthBalance(data, today.slice(0, 7))}，总计 ${balance(data)}`}
             onClick={() => changePage("kalami")}
           >
             <KalamiIcon size={18} />
             <strong>{monthBalance(data, today.slice(0, 7))}</strong>
-            <span className="coin-pill-sub">/ 累计 {balance(data)}</span>
+            <span className="coin-pill-sub">/{balance(data)}</span>
           </button>
-          {(page === "achievement" || page === "kalami") && (
+          {page === "achievement" && (
             <button
               className="icon-button"
               aria-label="设置与数据备份"
               onClick={() => setSettings(true)}
             >
-              <Settings2 size={19} />
+              <Settings size={19} />
             </button>
           )}
           {page === "daily" && (
@@ -295,7 +298,7 @@ export default function App() {
             onFinish={finish}
             onMenu={(task) => setTaskMenu(task)}
             onArrange={() => {
-              setSelection(dailyTasks(data, today).map((task) => task.id));
+              setSelection(dailyTasks(data, today, schedule).map((task) => task.id));
               setChooser(true);
             }}
             onTodo={() => changePage("pool")}
@@ -305,6 +308,7 @@ export default function App() {
         )}
         {page === "achievement" && (
           <AchievementPage
+            update={update}
             data={data}
             today={today}
             onMainline={(mode) => {
@@ -393,6 +397,7 @@ export default function App() {
           );
         })}
       </nav>
+      </>}
       {app.toast && (
         <div className="toast" role="status">
           <KalamiIcon size={18} />
@@ -406,9 +411,10 @@ export default function App() {
           close={() => setTaskForm(null)}
         >
           <TaskForm
+            plan={schedule}
             existing={taskForm === "new" ? undefined : taskForm}
             today={today}
-            defaultToday={page === "daily"}
+            defaultToday={page === "daily" && Object.hasOwn(data.daily, today)}
             close={() => setTaskForm(null)}
             commit={commitTask}
           />

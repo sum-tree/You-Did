@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { cleanupDuplicateTasks, ensureWeek, localDate } from "./domain.ts";
 import type { AppData } from "./domain.ts";
-import { loadData, saveChange, STORAGE_KEY } from "./storage.ts";
+import { loadAppData, saveChange, STORAGE_KEY } from "./storage.ts";
 import type { SaveResult, Snapshot } from "./storage.ts";
-import { readPlan } from "./achievementNames.ts";
 import { ensurePlanWeek } from "./planWeek.ts";
 
 const store = {
@@ -31,7 +30,7 @@ export function useDraft<T>(snapshot: { current: Snapshot }, initial: T) {
   return [value, set, base] as const;
 }
 export function useAppStore(onBlocked: () => void) {
-  const [loaded] = useState(() => loadData(store));
+  const [loaded] = useState(() => loadAppData(store));
   const snapshot = useRef(loaded);
   const saving = useRef(false);
   const [data, setData] = useState<AppData>(loaded.data);
@@ -108,7 +107,7 @@ export function useAppStore(onBlocked: () => void) {
   }, [toast]);
   useEffect(() => {
     const synchronize = () => {
-      const next = loadData(store);
+      const next = loadAppData(store);
       if (
         next.raw !== snapshot.current.raw ||
         next.error !== snapshot.current.error
@@ -130,10 +129,17 @@ export function useAppStore(onBlocked: () => void) {
     };
   }, []);
   useEffect(() => {
-    // Weekly generation is the only write without a user action. It is idempotent:
+    // Migration and weekly generation are idempotent:
     // on a conflict the newer record is accepted and this effect re-checks it.
     if (blocked || saving.current) return;
-    const plan = readPlan();
+    if (snapshot.current.migrating) {
+      saving.current = true;
+      void saveChange(store, navigator.locks, snapshot.current, previous => ({ ...previous }))
+        .then(result => { if (result.status === "error") setSaveIssue(result.message); else accept(result.snapshot); })
+        .finally(() => { saving.current = false; });
+      return;
+    }
+    const plan = data.lines?.plan;
     if (plan) {
       if (ensurePlanWeek(snapshot.current.data, plan, today) === snapshot.current.data) return;
       saving.current = true;
@@ -142,6 +148,7 @@ export function useAppStore(onBlocked: () => void) {
         .finally(() => { saving.current = false; });
       return;
     }
+    if (data.planSchedule) return;
     const cleaned = cleanupDuplicateTasks(snapshot.current.data);
     if (cleaned !== snapshot.current.data) {
       saving.current = true;

@@ -1,4 +1,8 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { ArchivePanel } from "./ArchivePanel.tsx";
+import { archivedIds } from "./mainlines.ts";
+import { planFromTasks } from "./planWeek.ts";
+import "./archive.css";
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -20,19 +24,18 @@ import {
   CATEGORY,
   chooseDaily,
   dailyTasks,
+  eligibleForDay,
   isGenerated,
   localDate,
   MAX_INTERVIEW_STEPS,
   moveTasks,
   moveTasksToCurrentWeek,
-  normalizeData,
   setInterviewSteps,
   uncompleteTask,
-  upgradeData,
   weekStart,
 } from "./domain.ts";
 import type { AppData, CalendarEvent, InterviewStep, Task } from "./domain.ts";
-import type { Snapshot } from "./storage.ts";
+import { readBackup, recoveryBackup, type Snapshot } from "./storage.ts";
 import type { Update } from "./useAppStore.ts";
 import {
   categoryIcon,
@@ -75,7 +78,8 @@ export function TaskMenuSheet({
   onEdit: (task: Task, base: Snapshot) => void;
   onSplit?: (task: Task, base: Snapshot) => void;
 }) {
-  const inToday = dailyTasks(data, today).some((item) => item.id === task.id);
+  const schedule = data.lines?.plan;
+  const inToday = dailyTasks(data, today, schedule).some((item) => item.id === task.id);
   const currentWeek = weekStart(today);
   const nextWeek = addDays(currentWeek, 7);
   const canMoveWeek = !isGenerated(task);
@@ -104,11 +108,8 @@ export function TaskMenuSheet({
             <button
               onClick={async () => {
                 const date = localDate();
-                const ids = dailyTasks(data, date).map((item) => item.id);
-                if (
-                  task.plannedWeek > weekStart(date) &&
-                  (!task.dueDate || task.dueDate > date)
-                ) {
+                const ids = dailyTasks(data, date, schedule).map((item) => item.id);
+                if (!eligibleForDay(task, date)) {
                   notify("这是下周的任务，先移回本周后再加入今日。");
                   return;
                 }
@@ -196,7 +197,7 @@ export function TaskMenuSheet({
                 ?.amount ?? 0}
               卡拉米。完成记录保留，不重复计分。
             </p>
-            {data.completions.some(
+            {!archivedIds(data).has(task.id) && data.completions.some(
               (item) => item.taskId === task.id && item.date === today,
             ) && (
               <button
@@ -212,9 +213,8 @@ export function TaskMenuSheet({
                   }
                   const result = await update((previous) => {
                     const undone = uncompleteTask(previous, task.id, date);
-                    const currentDaily =
-                      undone.daily[date] ??
-                      dailyTasks(previous, date).map((t) => t.id);
+                    const currentDaily = undone.daily[date];
+                    if (!currentDaily) return undone;
                     const nextDaily = currentDaily.includes(task.id)
                       ? currentDaily
                       : [task.id, ...currentDaily];
@@ -354,8 +354,9 @@ export function DaySheet({
   rebase: (snapshot: Snapshot) => void;
 }) {
   const dayEvents = data.events.filter((event) => event.date === date);
+  const schedule = data.lines?.plan;
   const dayTaskItems = showAllTasks
-    ? (calendarDayItems(data, today, true).get(date) ?? []).filter(
+    ? (calendarDayItems(data, today, true, schedule).get(date) ?? []).filter(
         (item) => item.source === "task" && item.task,
       )
     : [];
@@ -480,21 +481,56 @@ export function SettingsSheet({
   discardPending: () => void;
   snapshot: { current: Snapshot };
 }) {
+  const recovery = recoveryBackup();
+  const [managing, setManaging] = useState(false);
+  const managementData = useMemo(() => {
+    if (!managing || !data.lines || data.lines.plan) return data;
+    return { ...data, lines: { ...data.lines, plan: planFromTasks(data, today) } };
+  }, [data, today, managing]);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [stagedImport, setStagedImport] = useState<{
     value: AppData;
+    legacy: boolean;
     fileName: string;
     base: Snapshot;
   } | null>(null);
 
+  function openTutorial(page: 1 | 2 | 3) {
+    close();
+    window.dispatchEvent(new CustomEvent("you-did:show-tutorial", { detail: page }));
+  }
+
+  if (managing && !blocked && managementData.lines?.plan) {
+    return (
+      <Modal {...sync} title="设置" close={close}>
+        <ArchivePanel data={managementData} today={today}
+          onBack={() => setManaging(false)}
+          onEdit={() => openTutorial(1)}
+          onSave={async next => {
+            const base = snapshot.current;
+            if (base.data !== data) return false;
+            return Boolean(await update(() => next, base));
+          }}
+        />
+      </Modal>
+    );
+  }
   return (
     <Modal {...sync} title="设置" close={close}>
       <div className="settings-section">
-        <h3>新手教学</h3>
-        <button className="outline-button" onClick={() => { close(); window.dispatchEvent(new Event("you-did:show-tutorial")); }}>重新查看教学</button>
+        <h3>主线与任务</h3>
+        <div className="tutorial-links">
+          <button type="button" className="outline-button"
+            disabled={blocked || !data.lines}
+            onClick={() => { setStagedImport(null); setManaging(true); }}>
+            主线管理
+          </button>
+          <button type="button" className="outline-button" onClick={() => openTutorial(2)}>日常任务</button>
+          <button type="button" className="outline-button" onClick={() => openTutorial(3)}>临时任务</button>
+        </div>
       </div>
       <div className="settings-section">
-        <h3>学期进度</h3>
+        <h3>学习进度</h3>
         <p>共13周课程 + 2周考试；按实际教学周自动推进，也可手动微调。</p>
         <label className="course-setting">
           当前第
@@ -520,12 +556,6 @@ export function SettingsSheet({
       </div>
       <div className="settings-section">
         <h3>保存你的每一步</h3>
-        <p>
-          记录保存在当前浏览器本地。换设备、换网址或清理浏览器缓存前，请先导出备份。
-        </p>
-        <p>
-          多标签页同时编辑时，过期改动会暂停覆盖并保留为「待保存备份」，关闭或刷新前可导出保存。
-        </p>
         {hasPending &&
           (!confirmDiscard ? (
             <button
@@ -572,6 +602,10 @@ export function SettingsSheet({
           <ArrowDownToLine size={17} />
           导出备份
         </button>
+        {recovery && <button type="button" className="outline-button full"
+          onClick={() => void shareOrDownload(recovery, `you-did-before-import-${today}.json`)}>
+          导出上次导入前的记录
+        </button>}
         {blocked && rawRecovery && (
           <button
             type="button"
@@ -600,10 +634,9 @@ export function SettingsSheet({
               e.target.value = "";
               try {
                 if (file.size > 10 * 1024 * 1024) throw new Error("too large");
-                const value = upgradeData(JSON.parse(await file.text()));
-                if (!value) throw new Error("invalid");
+                const backup = readBackup(await file.text());
                 setStagedImport({
-                  value,
+                  ...backup,
                   fileName: file.name,
                   base,
                 });
@@ -617,7 +650,8 @@ export function SettingsSheet({
         {stagedImport && (
           <div className="inline-confirm" role="alert">
             <p>
-              已读取「{stagedImport.fileName}」，导入后将替换当前浏览器中的记录。建议先点击上方「导出备份」留存当前进度。
+              「{stagedImport.fileName}」含 {stagedImport.value.completions.length} 条完成记录、{balance(stagedImport.value)} 个卡拉米和 {stagedImport.value.lines!.archives.length} 条历史主线。确认后将替换本机全部记录，不会合并。
+              {stagedImport.legacy && '这份旧备份不含主线设置，恢复后需重新设置主线与日常任务。'}
             </p>
             <div className="inline-confirm-actions">
               <button
@@ -634,7 +668,7 @@ export function SettingsSheet({
                   const currentStaged = stagedImport;
                   setStagedImport(null);
                   const result = await update(
-                    () => normalizeData(currentStaged.value),
+                    () => currentStaged.value,
                     currentStaged.base,
                     true,
                   );
@@ -647,24 +681,6 @@ export function SettingsSheet({
             </div>
           </div>
         )}
-      </div>
-      <div className="settings-section">
-        <h3>奖励与排期规则</h3>
-        <p>
-          完成任务：普通任务 +2，岗位投递每份 +1（x5 +5、x2 +2），检索合适岗位 +1，测试/笔试 +8，英语面试题 +4，听力 +2，课程作业 +1；粤语口语 +2（使用计时器满15分钟 +1、满30分钟 +2，也可直接勾选完成 +2）。面试按添加后第几天完成：0–3天 +12，4–6天 +4，7–10天 +2，更晚 +1，与截止日期无关。
-        </p>
-        <p>
-          每周目标：香港揾工 +10，超出15份后每3份 +4（课程作业主线周不设）；大胆说口语 +7，听力每10分钟 +2。基础目标完成后自动补领挑战奖励，未满一档不发分，也不跨周累计。
-        </p>
-        <p>
-          目标进度：香港揾工需本周投递15份（课程作业主线周14份）且完成本周计划的测试/笔试与面试（无面试安排时仅看投递；提前完成的面试计入原计划周）。大胆说口语为粤语4份 + 英语2份即达100%（粤语满30分钟计1份、15–29分钟计半份；英语每完成1条计1份）。
-        </p>
-        <p>
-          本周主线在成就页选择（香港揾工／课程作业／大胆说口语），完成本周任一揾工任务后锁定。每周自动生成：粤语30分钟（7条）、英语面试练习3题（3条）；香港揾工或大胆说口语主线另有香港岗位投递x5（3条），课程作业主线改为按「检索合适的4个岗位 → 香港岗位投递x2 → 香港岗位投递x2」循环，每天自动排1步，可在安排面板手动多加。自动安排时，每日默认预留1条粤语与1条揾工任务，穿插逾期或高优普通任务；本周完成2次粤语后，若当日列表未满3项会自动加入1条英语。新的一周开始时，上周未完成的自动任务自动清理，不会堆积到「已清空」。
-        </p>
-        <p>
-          撤销与调整：清空、编辑或跨周移动任务均不扣回已得卡拉米；当天误点完成可在任务菜单或勾选框「撤销完成」，隔天后不可撤销。日历事项独立用于提醒，不自动计入任务或发放积分。
-        </p>
       </div>
       <div className="settings-foot">
         <span className="wordmark">You Did!</span>

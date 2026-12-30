@@ -300,8 +300,8 @@ export function DailyPage({
   onOpenSplit?: (task: Task) => void;
 }) {
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
-  const todayList = dailyView(data, today);
-  const manualToday = Object.hasOwn(data.daily, today);
+  const schedule = data.lines?.plan;
+  const todayList = dailyView(data, today, schedule);
   const completedToday = data.completions.filter((item) => item.date === today);
   const earnedToday = data.rewards
     .filter((r) => r.date === today)
@@ -313,10 +313,9 @@ export function DailyPage({
         <div className="page-actions">
           <button
             className="text-button"
-            aria-label={`调整今日安排，当前为${manualToday ? "手动" : "自动"}安排`}
             onClick={onArrange}
           >
-            {manualToday ? "手动安排" : "自动安排"}
+            手动安排
             <Settings2 size={14} />
           </button>
           <button className="pill-button" onClick={onTodo}>

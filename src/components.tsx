@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import type { Plan } from "./achievementNames.ts";
 import type { FormEvent, ReactNode } from "react";
 import {
   BookOpen,
@@ -282,12 +283,14 @@ export function Modal({
   );
 }
 export function TaskForm({
+  plan,
   existing,
   today,
   defaultToday = false,
   commit,
   close: _close,
 }: {
+  plan?: Plan | null;
   existing?: Task;
   today: string;
   defaultToday?: boolean;
@@ -368,7 +371,7 @@ export function TaskForm({
         >
           {Object.entries(CATEGORY).map(([key, value]) => (
             <option key={key} value={key}>
-              {value.name}
+              {plan?.names[key as Category] ?? value.name}
             </option>
           ))}
         </select>
@@ -379,7 +382,7 @@ export function TaskForm({
           <div
             className="segmented-control"
             role="radiogroup"
-            aria-label="香港揾工任务形式"
+            aria-label={`${plan?.names.job ?? CATEGORY.job.name}任务形式`}
           >
             {[
               { value: "other" as const, label: "其他" },
@@ -415,7 +418,7 @@ export function TaskForm({
       <div className="form-row">
         <label>
           优先级
-          <select name="priority" defaultValue={existing?.priority ?? 1}>
+          <select name="priority" defaultValue={existing?.priority ?? 0}>
             <option value="0">P0</option>
             <option value="1">P1</option>
             <option value="2">P2</option>
@@ -436,7 +439,7 @@ export function TaskForm({
         <div className="form-checkboxes">
           <label className="checkbox-label">
             <input name="today" type="checkbox" defaultChecked={defaultToday} />
-            加入今日任务
+            手动加入今日任务
           </label>
           <label className="checkbox-label">
             <input name="addToCalendar" type="checkbox" />
