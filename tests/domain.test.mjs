@@ -572,7 +572,7 @@ test("daily plan: P0 tasks first, then P1 series and ordinary tasks", () => {
     [auto("resume", 1), auto("cantonese", 1)],
   );
 });
-test("daily tasks always sorted by priority P0-P2 regardless of manual addition order", () => {
+test("manual additions preserve the selected order for today", () => {
   const data = dataWith(
     task("p1_task", "none", 1, { priority: 1 }),
     task("p2_task", "none", 1, { priority: 2 }),
@@ -581,7 +581,7 @@ test("daily tasks always sorted by priority P0-P2 regardless of manual addition 
   const chosen = chooseDaily(data, day, ["p1_task", "p2_task", "p0_task"]);
   assert.deepEqual(
     dailyTasks(chosen, day).map((t) => t.id),
-    ["p0_task", "p1_task", "p2_task"],
+    ["p1_task", "p2_task", "p0_task"],
   );
 });
 test("each series appears once a day and English waits for Cantonese", () => {

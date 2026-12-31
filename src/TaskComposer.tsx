@@ -33,7 +33,9 @@ function Rating({label, levels, value, change}: {
 
 const options = [["fixed","固定"],["weekly","按周"],["monthly","按月"],["once","待办"]] as const;
 
-export function TaskComposer({data,today,close,save,notice,existing}:{
+export function TaskComposer({data,today,close,save,notice,existing,remove,defaultToday}:{
+  defaultToday:boolean;
+  remove?:()=>Promise<boolean>;
   existing?: Task; data: AppData; today:string; close:()=>void; save:(input:NewTask)=>Promise<boolean>; notice:string;
 }) {
   useLayoutEffect(() => {
@@ -48,6 +50,7 @@ export function TaskComposer({data,today,close,save,notice,existing}:{
   const [show,setShow]=useState(false);
   const [title,setTitle]=useState(existing?.title ?? "");
   const [category,setCategory]=useState<Category>(existing?.category ?? plan?.focus ?? "job");
+  const [joinToday,setJoinToday]=useState(defaultToday);
   const [counted,setCounted]=useState(!!existing?.target);
   const [target,setTarget]=useState(existing?.target ?? 3);
   const [cadence,setCadence]=useState<NewTask["cadence"]>(item ? item.cadence ?? "weekly" : existing && generatedSeries(existing) ? "weekly" : "once");
@@ -66,6 +69,8 @@ export function TaskComposer({data,today,close,save,notice,existing}:{
   const recurring=cadence!=="once";
   const frequency=cadence==="fixed"?days.length:cadence==="weekly"?weekly:monthly;
   const stage=plan?.stages?.[category];
+  const availableToday = (cadence!=="fixed" || days.includes(dateObject(today).getDay())) &&
+    (!recurring || !stage || (stage.start<=today && today<=stage.end));
   const issue = !title.trim() ? "请填写任务名称" :
     recurring && plan?.items[category].some(t=>t.id!==item?.id && t.title.trim()===title.trim()) ? "这条主线已有同名打卡任务" :
     recurring && stage && today>stage.end ? "这条主线已结束，请选择其他主线" :
@@ -80,7 +85,7 @@ export function TaskComposer({data,today,close,save,notice,existing}:{
     if(issue){setError(issue);window.scrollTo(0,0);return;}
     setSaving(true);
     try {
-      const saved=await save({title,category,rating:custom ? undefined : {importance,motivation},dueDate:recurring?"":dueDate,coins,cadence,frequency,
+      const saved=await save({title,category,joinToday:joinToday && availableToday,rating:custom ? undefined : {importance,motivation},dueDate:recurring?"":dueDate,coins,cadence,frequency,
         weekdays:cadence==="fixed"?days:undefined,target:counted?target:undefined});
       if(!saved)setError("没有保存成功，请检查后重试。");
     } finally {setSaving(false);}
@@ -125,6 +130,12 @@ export function TaskComposer({data,today,close,save,notice,existing}:{
         {cadence==="weekly"&&<div className="tc-row">每周打卡（天）<Counter label="每周天数" max={Math.max(7,item?.frequency ?? 0)} value={weekly} change={setWeekly}/></div>}
         {cadence==="monthly"&&<div className="tc-row">每月打卡（天）<Counter label="每月天数" max={31} value={monthly} change={setMonthly}/></div>}
       </section>
+      {!existing && <label className="tc-join">
+        加入今日
+        <input type="checkbox" checked={availableToday && joinToday} disabled={!availableToday}
+          onChange={e=>setJoinToday(e.target.checked)}/>
+        <span aria-hidden="true"><Check size={15} strokeWidth={3}/></span>
+      </label>}
       {!recurring && <section className="tc-box tc-deadline">
         <div className="tc-row">截止日期
           <div className="tc-date">
@@ -151,6 +162,20 @@ export function TaskComposer({data,today,close,save,notice,existing}:{
           <Rating label="积极性" levels={["不想做","一般","想做"]} value={motivation} change={setMotivation}/>
         </>}
       </section>
+      {existing && remove && <button type="button" className="tc-delete" disabled={saving}
+        onClick={async()=>{
+          const message = item || generatedSeries(existing)
+            ? "删除「"+existing.title+"」和所有未完成的重复任务？以后将停止派送，已完成记录和卡拉米会保留。"
+            : "确定删除「"+existing.title+"」吗？";
+          if (!window.confirm(message)) return;
+          setSaving(true);
+          try {
+            if (!await remove()) {
+              setError("删除未保存，请重新打开任务后再试。");
+              window.scrollTo(0,0);
+            }
+          } finally {setSaving(false);}
+        }}>删除任务</button>}
     </main>
   </form>
 }

@@ -55,3 +55,12 @@
 .repeat-edit input{min-width:0}
 @media(max-width:360px){.tc-row{padding-inline:6px}.tc-days button{width:30px;height:30px}.tc-counter{gap:0}}
 @media(max-height:710px){.task-composer h2{margin-top:14px}.tc-title{height:58px}}
+
+.tc-delete{width:100%;min-height:44px;margin-top:24px;border-radius:14px;background:#f7e7e1;color:#a63e31;font-size:14px;font-weight:600}
+
+.tc-join{display:flex;align-items:center;justify-content:space-between;position:relative;min-height:46px;padding:0 15px;font-size:14px;cursor:pointer;margin-top:4px}
+.tc-join input{position:absolute;right:4px;width:44px;height:44px;opacity:0;cursor:pointer}
+.tc-join span{width:23px;height:23px;border:1.5px solid #a7b39d;border-radius:50%;display:grid;place-items:center;color:transparent}
+.tc-join input:checked+span{background:#435c40;border-color:#435c40;color:white}
+.tc-join input:focus-visible+span{outline:2px solid #b3865e;outline-offset:3px}
+.tc-join:has(:disabled){opacity:.45;cursor:default}

@@ -1554,8 +1554,7 @@ export function dailyTasks(data: AppData, date: string, schedule?: Schedule): Ta
     // Explicit selection takes precedence; all urgent tasks remain in the reminder area.
     return [...new Set(manual)]
       .map((id) => open.find((task) => task.id === id))
-      .filter((task): task is Task => Boolean(task))
-      .sort((a, b) => a.priority - b.priority || speechRank(a, b));
+      .filter((task): task is Task => Boolean(task));
   }
   const week = weekStart(date);
   const plan = typeof schedule === "object" ? schedule : data.lines?.plan;

@@ -1,4 +1,4 @@
-import { chooseDaily, dailyTasks, inferContribution, saveTask, weekStart, type AppData, type Category, type Rating, type Task } from "./domain.ts";
+import { taskNameKey, chooseDaily, dailyTasks, inferContribution, saveTask, weekStart, type AppData, type Category, type Rating, type Task } from "./domain.ts";
 import { type PlannedItem } from "./achievementNames.ts";
 import { ensurePlanWeek, planFromTasks } from "./planWeek.ts";
 import { archivedIds } from "./mainlines.ts";
@@ -10,6 +10,7 @@ export function expectedReward(importance: number, motivation: number): number {
 }
 
 export type NewTask = {
+  joinToday?: boolean;
   rating?: Rating; title: string; category: Category; coins: number; target?: number; dueDate: string;
   cadence: NonNullable<PlannedItem["cadence"]> | "once"; frequency: number; weekdays?: number[];
 };
@@ -53,11 +54,12 @@ export function createTask(data: AppData, input: NewTask, date: string): AppData
     next = ensurePlanWeek({...data,lines:{...data.lines,plan}},plan,date);
     occurrence = next.tasks.find(t=>t.id.startsWith("plan:"+id+":"));
   }
-  // Preserve automatic scheduling unless today already has a manual list.
-  if (occurrence && Object.hasOwn(data.daily,date)) {
-    const current = dailyTasks(data,date,data.lines?.plan);
-    if (!current.some(t=>t.title.trim()===title))
-      next = chooseDaily(next,date,[...current.map(t=>t.id),occurrence.id]);
+  // Pin only this date, before a new candidate can displace today's tasks.
+  if (!occurrence) return next;
+  const current = dailyTasks(data,date,data.lines?.plan);
+  const ids = current.map(t=>t.id);
+  if (input.joinToday !== false && !current.some(t=>taskNameKey(t)===taskNameKey({title}))) {
+    ids.push(occurrence.id);
   }
-  return next;
+  return chooseDaily(next,date,ids);
 }

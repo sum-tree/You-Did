@@ -36,7 +36,7 @@ import {
 import type { SyncNotice } from "./sheets.tsx";
 import { AchievementPage } from "./pages/AchievementPage.tsx";
 import { CalendarPage } from "./pages/CalendarPage.tsx";
-import { DailyPage, pruneCantoneseTimers } from "./pages/DailyPage.tsx";
+import { DailyPage } from "./pages/DailyPage.tsx";
 import { PoolPage } from "./pages/PoolPage.tsx";
 import { KalamiPage } from "./pages/KalamiPage.tsx";
 
@@ -84,10 +84,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
   const [month, setMonth] = useState(() => `${localDate().slice(0, 7)}-01`);
   const [selectedDate, setSelectedDate] = useState(localDate);
   const [showAllCalendarTasks, setShowAllCalendarTasks] = useState(false);
-  useEffect(() => {
-    pruneCantoneseTimers(data.tasks);
-  }, [data.tasks]);
-  async function finish(task: Task, duration?: number) {
+  async function finish(task: Task) {
     if (!app.canChange()) return;
     const date = localDate();
     app.setToday(date);
@@ -129,7 +126,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
       }
     }
     const result = await update(
-      (previous) => completeTask(previous, task.id, date, duration),
+      (previous) => completeTask(previous, task.id, date),
       base,
     );
     if (!result) return;
@@ -139,13 +136,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
       return;
     }
     if (earned > 0) setFlight(n => n + 1);
-    if (task.kind === "cantonese" && duration !== undefined) {
-      const mins = Math.min(30, Math.floor(duration / 60));
-      const goalHint = mins >= 30 ? " · 口语进度+1份" : " · 口语进度+半份";
-      setToast(`练习完成！+${earned} 卡拉米${goalHint}`);
-    } else {
-      setToast(earned > 0 ? "" : "任务已完成");
-    }
+    setToast(earned > 0 ? "" : "任务已完成");
   }
   async function toggleStep(task: Task, stepId: string) {
     if (!app.canChange()) return;
@@ -240,10 +231,17 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
   }, [flight, taskForm, page]);
 
   if (page === "weekly") return <WeeklyReport data={data} today={today} back={() => changePage("achievement")} />;
-  if (taskForm === "new" || (taskForm && page === "pool")) {
+  if (taskForm === "new" || (taskForm && (page === "pool" || page === "daily"))) {
     const existing = taskForm === "new" ? undefined : taskForm;
-    return <TaskComposer existing={existing} data={taskFormBase.current.data} today={today} notice={app.saveIssue}
+    return <TaskComposer defaultToday={page !== "pool"} existing={existing} data={taskFormBase.current.data} today={today} notice={app.saveIssue}
       close={() => setTaskForm(null)}
+      remove={existing ? async () => {
+        const result = await update(previous => changeTodo(previous,localDate(),existing.id),taskFormBase.current);
+        if (!result) return false;
+        setTaskForm(null);
+        setToast("任务已删除");
+        return true;
+      } : undefined}
       save={async input => {
         const result = await update(previous => existing ? changeTodo(previous,localDate(),existing.id,input) : createTask(previous, input, localDate()), taskFormBase.current);
         if (!result) return false;
@@ -341,7 +339,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
           />
         )}
         {page === "pool" && (
-          <PoolPage
+          <PoolPage onAdd={()=>setTaskForm("new")}
             onEdit={task=>setTaskForm(task)}
             data={data}
             today={today}
@@ -438,7 +436,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
         </Modal>
       )}
       {taskMenu && (
-        <TaskMenuSheet
+        <TaskMenuSheet daily={page === "daily"}
           sync={sync}
           update={update}
           notify={setToast}

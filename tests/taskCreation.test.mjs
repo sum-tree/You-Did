@@ -1,3 +1,4 @@
+import { dailyTasks } from "../src/domain.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { completeTask, uncompleteTask, balance, validateData } from "../src/domain.ts";
@@ -86,4 +87,19 @@ test("both sliders determine the saved reward without changing earlier awards",(
     }
   }
   assert.deepEqual(rewards,[4,2,1,8,4,2]);
+});
+
+test("inbox additions wait until tomorrow even with available slots",()=>{
+  let data=createTask(fresh(),{...input,joinToday:false},monday);
+  data=createTask(data,{...input,title:"跟读",cadence:"weekly",frequency:3,joinToday:false},monday);
+  assert.equal(dailyTasks(restore(data),monday).length,0);
+  assert.equal(dailyTasks(refresh(data,"2026-12-29"),"2026-12-29").length,2);
+});
+test("adding a fourth task appends it and leaves tomorrow automated",()=>{
+  let data=fresh();
+  for(const title of ["甲","乙","丙","丁"]) data=createTask(data,{...input,title,joinToday:true,rating:{importance:title==="丁"?1:0,motivation:1}},monday);
+  const tomorrow="2026-12-29";
+  assert.deepEqual(dailyTasks(data,monday).map(t=>t.title),["甲","乙","丙","丁"]);
+  assert.equal(dailyTasks(data,tomorrow).length,3);
+  assert.equal(dailyTasks(data,tomorrow)[0].title,"丁");
 });

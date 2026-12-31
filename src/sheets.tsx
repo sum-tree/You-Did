@@ -59,7 +59,7 @@ interface SheetProps {
   close: () => void;
 }
 
-export function TaskMenuSheet({
+export function TaskMenuSheet({ daily,
   sync,
   update,
   notify,
@@ -70,7 +70,7 @@ export function TaskMenuSheet({
   today,
   onEdit,
   onSplit,
-}: SheetProps & {
+}: SheetProps & { daily: boolean;
   task: Task;
   base: Snapshot;
   data: AppData;
@@ -86,15 +86,15 @@ export function TaskMenuSheet({
   const isPlannedFuture = task.plannedWeek >= nextWeek;
   return (
     <Modal {...sync} title={task.title} close={close}>
-      <p className="form-note">
+      {!daily && <p className="form-note">
         {CATEGORY[task.category].name} · {dateLabel(task.dueDate, today)}
         {task.status === "open" && ` · ${taskRewardHint(task, today)}`}
-      </p>
+      </p>}
       <div className="action-list">
         {task.status === "open" ? (
           <>
             <button onClick={() => onEdit(task, base)}>
-              编辑任务 / 修改DDL
+              {daily ? "编辑任务" : "编辑任务 / 修改DDL"}
               <ArrowRight size={17} />
             </button>
             {onSplit && task.kind !== "cantonese" && (
@@ -131,7 +131,7 @@ export function TaskMenuSheet({
               {inToday ? "从今日移出" : "加入今日"}
               <ArrowRight size={17} />
             </button>
-            {canMoveWeek && (
+            {!daily && canMoveWeek && (
               <button
                 onClick={async () => {
                   const date = localDate();
