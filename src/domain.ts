@@ -16,7 +16,13 @@ export interface InterviewStep {
   title: string;
   done: boolean;
 }
+export type Rating = { importance: number; motivation: number };
+export function validRating(rating?: Rating) {
+  return rating === undefined || (!!rating && [0,1].includes(rating.importance) && [0,1,2].includes(rating.motivation));
+}
 export interface Task {
+  rating?: Rating;
+  offered?: string[];
   id: string;
   title: string;
   category: Category;
@@ -29,6 +35,9 @@ export interface Task {
   createdAt: string;
   steps?: InterviewStep[];
   duration?: number;
+  coins?: number;
+  target?: number;
+  progress?: number;
 }
 export interface Completion {
   taskId: string;
@@ -232,6 +241,7 @@ export function cantoneseReward(task: Task): number {
 // Job applications earn 1 kalami per application (capped by the ledger's 20 limit);
 // the course-week "search" step earns 1.
 export function taskReward(task: Task, date: string): number {
+  if (task.coins !== undefined) return task.coins;
   if (task.kind === "interview") return interviewReward(task, date);
   if (task.kind === "cantonese") return cantoneseReward(task);
   if (task.kind === "resume") return Math.min(20, Math.max(1, task.amount));
@@ -532,6 +542,9 @@ export function completeTask(
     return data;
   if (task.kind === "cantonese" && duration !== undefined && duration < 900)
     return data;
+  if (task.target && (task.progress ?? 0) + 1 < task.target) {
+    return { ...data, tasks: data.tasks.map(t => t.id === id ? { ...t, progress: (t.progress ?? 0) + 1 } : t) };
+  }
   const week = weekStart(date);
   let taskAmount = task.amount;
   if (task.kind === "cantonese" && duration !== undefined) {
@@ -541,6 +554,7 @@ export function completeTask(
   const updatedTask: Task = {
     ...task,
     status: "done",
+    ...(task.target ? { progress: task.target } : {}),
     amount: taskAmount,
     ...(duration !== undefined ? { duration } : {}),
     ...(task.steps
@@ -593,6 +607,7 @@ export function uncompleteTask(
   const week = record.week;
   const revertTask = (item: Task): Task => {
     if (item.id !== id) return item;
+    if (item.target) return { ...item, status: "open", progress: item.target - 1 };
     if (item.kind === "cantonese") {
       const { duration, ...rest } = item;
       return { ...rest, status: "open", amount: 1 };
@@ -1142,14 +1157,16 @@ function speechRank(a: Task, b: Task): number {
   if (a.kind === "english" && b.kind === "cantonese") return 1;
   return 0;
 }
-function prioritySort(a: Task, b: Task) {
-  return (
-    a.priority - b.priority ||
-    (a.dueDate || "9999").localeCompare(b.dueDate || "9999") ||
-    a.createdAt.localeCompare(b.createdAt) ||
-    Number(a.kind === "english") - Number(b.kind === "english") ||
-    a.id.localeCompare(b.id)
-  );
+export function taskNameKey(task: Pick<Task,"title">) {
+  return task.title.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+// Keep yesterday's position stable even after today's choices are recorded.
+export function recordAssignments(data: AppData, date: string) {
+  const selected = new Set(dailyTasks(data,date,data.lines?.plan).map(t=>t.id));
+  if (!data.tasks.some(t=>selected.has(t.id) && !t.offered?.includes(date))) return data;
+  return {...data,tasks:data.tasks.map(t=>selected.has(t.id) && !t.offered?.includes(date)
+    ? {...t,offered:[...(t.offered ?? []),date].sort().slice(-2)} : t)};
 }
 export const WEEKLY_TASKS = [
   {
@@ -1541,15 +1558,20 @@ export function dailyTasks(data: AppData, date: string, schedule?: Schedule): Ta
       .sort((a, b) => a.priority - b.priority || speechRank(a, b));
   }
   const week = weekStart(date);
-  const plan = typeof schedule === "object" ? schedule : null;
+  const plan = typeof schedule === "object" ? schedule : data.lines?.plan;
   const focus = typeof schedule === "string" ? schedule : plan?.focus ?? mainlineFor(data, week);
   const cutoff = addDays(date, 2);
   const near = (task: Task) => task.dueDate && task.dueDate <= cutoff ? task.dueDate : "9999";
+  // Pre-slider records without a coin override retain their explicit ranking.
+  const importance = (task: Task) => task.rating ? 1-task.rating.importance : task.coins !== undefined ? 1 : task.priority;
+  const waitingSince = (task: Task) => task.offered?.filter(d=>d<date).at(-1) ?? addedDate(task);
   const compare = (a: Task, b: Task) =>
     near(a).localeCompare(near(b)) ||
-    a.priority - b.priority ||
+    importance(a) - importance(b) ||
     Number(b.category === focus) - Number(a.category === focus) ||
-    prioritySort(a, b);
+    taskReward(b,date) - taskReward(a,date) ||
+    waitingSince(a).localeCompare(waitingSince(b)) ||
+    a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 
   // A completed task still uses today's slot. The remaining weekly copies
   // of that habit must not be offered again until tomorrow.
@@ -1559,7 +1581,6 @@ export function dailyTasks(data: AppData, date: string, schedule?: Schedule): Ta
   if (!slots) return [];
   const seen = new Set<string>();
   const titles = new Set<string>();
-  const habitTitle = (t: Task | Completion) => t.category + ":" + t.title.trim();
   const habitKey = (t: Task | Completion) => {
     const id = "taskId" in t ? t.taskId : t.id;
     const series = seriesOf(id);
@@ -1570,20 +1591,27 @@ export function dailyTasks(data: AppData, date: string, schedule?: Schedule): Ta
   // Lowering a weekly frequency must not erase saved tasks or manual choices.
   const remaining = new Map<string, number>();
   if (plan) {
-    for (const item of Object.values(plan.items).flat()) remaining.set(item.id, item.frequency);
+    const monthly = new Set<string>();
+    for (const item of Object.values(plan.items).flat()) {
+      remaining.set(item.id, item.frequency);
+      if (item.cadence === "monthly") monthly.add(item.id);
+    }
     for (const record of data.completions) {
-      if (record.week !== week || closed.has(record.taskId)) continue;
+      if (closed.has(record.taskId)) continue;
       const key = habitKey(record);
       if (!key) continue;
       const id = seriesOf(record.taskId)
         ? plan.items[record.category].find(item => item.title === record.title)?.id
         : key;
-      if (id && remaining.has(id)) remaining.set(id, remaining.get(id)! - 1);
+      if (!id || !remaining.has(id)) continue;
+      if (monthly.has(id) ? record.date.slice(0,7) !== date.slice(0,7) : record.week !== week) continue;
+      remaining.set(id, remaining.get(id)! - 1);
     }
   }
   for (const record of done) {
     const key = habitKey(record);
-    if (key) { seen.add(key); titles.add(habitTitle(record)); }
+    if (key) seen.add(key);
+    titles.add(taskNameKey(record));
   }
 
   // Keep the ordering prerequisites of the built-in weekly series.
@@ -1595,13 +1623,14 @@ export function dailyTasks(data: AppData, date: string, schedule?: Schedule): Ta
     if (series && CYCLE_SERIES.includes(series) && task !== cycle) continue;
     if (series === "english" && !englishReady && !data.planSchedule && near(task) === "9999") continue;
     const key = habitKey(task);
+    if (titles.has(taskNameKey(task))) continue;
     if (key) {
-      if (seen.has(key) || titles.has(habitTitle(task))) continue;
+      if (seen.has(key)) continue;
       const id = series ? plan?.items[task.category].find(item => item.title === task.title)?.id : key;
       if (id && (remaining.get(id) ?? Infinity) <= 0) continue;
       seen.add(key);
-      titles.add(habitTitle(task));
     }
+    titles.add(taskNameKey(task));
     picked.push(task);
     if (picked.length === slots) break;
   }
@@ -1707,6 +1736,11 @@ export function normalizeData(data: AppData): AppData {
             })),
           }
         : {}),
+      ...(t.rating ? {rating:{...t.rating}} : {}),
+      ...(t.offered ? {offered:[...t.offered]} : {}),
+      ...(t.coins !== undefined ? { coins: t.coins } : {}),
+      ...(t.target !== undefined ? { target: t.target } : {}),
+      ...(t.progress !== undefined ? { progress: t.progress } : {}),
       ...(typeof t.duration === "number" ? { duration: t.duration } : {}),
     })),
     completions: data.completions.map((c) => ({
@@ -1820,6 +1854,11 @@ function validateRecord(value: unknown, version: 1 | 2): boolean {
         ["open", "done", "archived"].includes(t.status) &&
         text(t.createdAt, 50) &&
         (t.steps === undefined || (version === 2 && stepsList(t.steps))) &&
+        validRating(t.rating) &&
+        (t.offered === undefined || (Array.isArray(t.offered) && t.offered.length <= 2 && t.offered.every(validDate))) &&
+        (t.coins === undefined || (Number.isInteger(t.coins) && t.coins >= 1 && t.coins <= 20)) &&
+        (t.target === undefined || (Number.isInteger(t.target) && t.target >= 2 && t.target <= 999)) &&
+        (t.progress === undefined || (t.target !== undefined && Number.isInteger(t.progress) && t.progress >= 0 && t.progress <= t.target)) &&
         (t.duration === undefined ||
           (typeof t.duration === "number" &&
             Number.isSafeInteger(t.duration) &&

@@ -43,6 +43,7 @@ export const eventKind = (kind: CalendarEvent["kind"]) =>
 // Task cards display the kalami reward available upon completion according to PRD-New 4.1
 export function taskRewardHint(task: Task, today: string): string | null {
   if (task.status !== "open") return null;
+  if (task.coins !== undefined) return "完成可得" + task.coins + "卡拉米";
   if (task.kind === "interview") {
     const info = interviewRewardInfo(task, today);
     return info.next === undefined
@@ -325,10 +326,11 @@ export function TaskForm({
 
     commit(
       {
+        ...(existing ? {rating: existing.rating, offered: existing.offered, coins: existing.coins, target: existing.target, progress: existing.progress} : {}),
         id: existing?.id ?? crypto.randomUUID(),
         title,
         category,
-        priority: Number(fields.get("priority")) as 0 | 1 | 2,
+        priority: existing?.priority ?? 1,
         dueDate: String(fields.get("dueDate")),
         // New tasks start in this week; use "移至下周" to plan ahead.
         plannedWeek: existing?.plannedWeek ?? weekStart(today),
@@ -416,14 +418,6 @@ export function TaskForm({
         </p>
       )}
       <div className="form-row">
-        <label>
-          优先级
-          <select name="priority" defaultValue={existing?.priority ?? 0}>
-            <option value="0">P0</option>
-            <option value="1">P1</option>
-            <option value="2">P2</option>
-          </select>
-        </label>
         <label>
           截止日期（选填）
           <input

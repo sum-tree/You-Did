@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>快乐弹跳 · 动画预览</title>
+<style>
+#demo{display:flex;align-items:center;gap:12px;background:#fffefa;border:1px solid var(--line);padding:18px 14px;border-radius:18px;width:100%;text-align:left;font-size:15px;font-weight:600}
+#demo i{width:23px;height:23px;border-radius:50%;border:1px solid #cccfc3;display:grid;place-items:center}
+#demo.done i{background:#55704b;color:white;border-color:transparent}
+#demo.done b{color:#808677;text-decoration:line-through}
+#demo small{margin-left:auto;color:#667a59;font-weight:400}
+#bird,#burst{position:fixed;pointer-events:none;top:50%;left:50%;translate:-50% -50%;opacity:0;z-index:20}
+#bird{filter:drop-shadow(0 5px 5px #793c2524);line-height:0}
+#replay{display:flex;gap:6px;align-items:center;color:#496042;font-size:14px;padding:10px}
+</style></head><body style="margin:0"><div id="root"></div><script type="module" src="./reward.tsx"></script></body></html>

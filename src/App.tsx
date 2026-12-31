@@ -1,3 +1,8 @@
+import { WeeklyReport } from "./pages/WeeklyReport.tsx";
+import { RewardFlight } from "./RewardFlight.tsx";
+import { changeTodo } from "./todo.ts";
+import { TaskComposer } from "./TaskComposer.tsx";
+import { createTask } from "./taskCreation.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   CalendarDays,
@@ -8,11 +13,8 @@ import {
   Trophy,
 } from "lucide-react";
 import {
-  MAINLINE_NAME,
-  setMainline,
   balance,
   chooseDaily,
-  chooserCandidates,
   completeTask,
   dailyTasks,
   getStepEncouragement,
@@ -26,7 +28,6 @@ import type { CalendarEvent, Task } from "./domain.ts";
 import { download, EventForm, KalamiIcon, Modal, TaskForm } from "./components.tsx";
 import { useAppStore, useDraft } from "./useAppStore.ts";
 import {
-  ChooserSheet,
   DaySheet,
   InterviewSplitSheet,
   SettingsSheet,
@@ -36,26 +37,31 @@ import type { SyncNotice } from "./sheets.tsx";
 import { AchievementPage } from "./pages/AchievementPage.tsx";
 import { CalendarPage } from "./pages/CalendarPage.tsx";
 import { DailyPage, pruneCantoneseTimers } from "./pages/DailyPage.tsx";
-import { initialPoolView, PoolPage } from "./pages/PoolPage.tsx";
+import { PoolPage } from "./pages/PoolPage.tsx";
 import { KalamiPage } from "./pages/KalamiPage.tsx";
 
 // Bottom navigation tabs: 成就, 每日, 日历, 卡拉米; pool (待办) lives under daily.
-type Page = "achievement" | "daily" | "calendar" | "kalami" | "pool";
+type Page = "achievement" | "daily" | "calendar" | "kalami" | "pool" | "weekly";
 
 export default function App({ tutorial }: { tutorial?: (addTask: () => void) => ReactNode }) {
   const [settings, setSettings] = useState(false);
   const app = useAppStore(() => setSettings(true));
+  const [flight, setFlight] = useState(0);
   const { snapshot, data, today, update, setToast } = app;
   const schedule = data.lines?.plan;
   const [page, setPage] = useState<Page>("daily");
-  useEffect(() => {
+  const [showHint, setShowHint] = useState(() => {
     try {
-      if (sessionStorage.getItem("you-did:daily-intro") === "yes") {
-        sessionStorage.removeItem("you-did:daily-intro");
-        setToast("每天自动安排最多 3 项，优先安排已逾期和两天内到期的任务，再按优先级和本周重点安排。可点「手动安排」调整。");
-      }
-    } catch { /* Local session storage may be unavailable. */ }
-  }, [setToast]);
+      return !tutorial && !app.blocked && snapshot.current.raw === null &&
+        !localStorage.getItem("you-did:achievement-names") &&
+        localStorage.getItem("you-did:tutorial-seen") !== "yes";
+    } catch { return false; }
+  });
+  const hint = showHint && page === "daily" && !app.blocked && !data.tasks.length;
+  function dismissHint() {
+    setShowHint(false);
+    try { localStorage.setItem("you-did:tutorial-seen", "yes"); } catch { /* Session only. */ }
+  }
   const [taskForm, setTaskForm, taskFormBase] = useDraft<Task | "new" | null>(
     snapshot,
     null,
@@ -71,13 +77,10 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
     snapshot,
     null,
   );
-  const [chooser, setChooser, chooserBase] = useDraft(snapshot, false);
   const [splitTask, setSplitTask, splitTaskBase] = useDraft<Task | null>(
     snapshot,
     null,
   );
-  const [selection, setSelection] = useState<string[]>([]);
-  const [poolView, setPoolView] = useState(initialPoolView);
   const [month, setMonth] = useState(() => `${localDate().slice(0, 7)}-01`);
   const [selectedDate, setSelectedDate] = useState(localDate);
   const [showAllCalendarTasks, setShowAllCalendarTasks] = useState(false);
@@ -114,6 +117,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
       }, base);
       if (!result) return;
       const taken = balance(base.data) - balance(result.snapshot.data);
+      setFlight(0);
       setToast(`已撤销完成，收回${taken}卡拉米。`);
       return;
     }
@@ -130,12 +134,17 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
     );
     if (!result) return;
     const earned = balance(result.snapshot.data) - balance(base.data);
+    if (task.target && !result.snapshot.data.completions.some(c => c.taskId === task.id)) {
+      setToast("已记录一次打卡");
+      return;
+    }
+    if (earned > 0) setFlight(n => n + 1);
     if (task.kind === "cantonese" && duration !== undefined) {
       const mins = Math.min(30, Math.floor(duration / 60));
       const goalHint = mins >= 30 ? " · 口语进度+1份" : " · 口语进度+半份";
       setToast(`练习完成！+${earned} 卡拉米${goalHint}`);
     } else {
-      setToast(`You did it! +${earned} 卡拉米 · 每一步都算数`);
+      setToast(earned > 0 ? "" : "任务已完成");
     }
   }
   async function toggleStep(task: Task, stepId: string) {
@@ -153,7 +162,8 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
     if (!result) return;
     const earned = balance(result.snapshot.data) - balance(base.data);
     if (earned > 0) {
-      setToast(`You did it! 全部步骤已完成，+${earned} 卡拉米 · 每一步都算数`);
+      setToast("");
+      setFlight(n => n + 1);
     } else if (willBeDone && targetStep) {
       setToast(getStepEncouragement(targetStep.title));
     }
@@ -219,10 +229,33 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
     setPage(next);
     window.scrollTo({ top: 0, behavior: "instant" });
   };
+  useEffect(() => {
+    if (!flight) return;
+    if (taskForm || page !== "daily") {
+      setFlight(0);
+      return;
+    }
+    const timer = window.setTimeout(() => setFlight(0), 1400);
+    return () => window.clearTimeout(timer);
+  }, [flight, taskForm, page]);
+
+  if (page === "weekly") return <WeeklyReport data={data} today={today} back={() => changePage("achievement")} />;
+  if (taskForm === "new" || (taskForm && page === "pool")) {
+    const existing = taskForm === "new" ? undefined : taskForm;
+    return <TaskComposer existing={existing} data={taskFormBase.current.data} today={today} notice={app.saveIssue}
+      close={() => setTaskForm(null)}
+      save={async input => {
+        const result = await update(previous => existing ? changeTodo(previous,localDate(),existing.id,input) : createTask(previous, input, localDate()), taskFormBase.current);
+        if (!result) return false;
+        setTaskForm(null);
+        setToast("任务已保存");
+        return true;
+      }}/>;
+  }
   return (
-    <div className={tutorial ? undefined : "app-shell"}>
+    <div className={tutorial ? undefined : page === "pool" ? "app-shell pool-shell" : "app-shell"}>
       {tutorial ? tutorial(() => setTaskForm("new")) : <>
-      <header className="app-header">
+      {page !== "pool" && <header className="app-header">
         <a
           className="wordmark"
           href="#"
@@ -256,22 +289,19 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
             </button>
           )}
           {page === "daily" && (
-            <button
-              className="add-button"
-              aria-label="添加任务"
-              onClick={() => setTaskForm("new")}
-            >
-              <Plus size={20} />
-            </button>
-          )}
-          {page === "pool" && (
-            <button
-              className="add-button"
-              aria-label="添加待办"
-              onClick={() => setTaskForm("new")}
-            >
-              <Plus size={20} />
-            </button>
+            <div className={hint ? "intro-target" : "daily-add"}>
+              <button className="add-button" aria-label="添加任务"
+                aria-describedby={hint ? "first-task-tip" : undefined}
+                onClick={() => { if (hint) dismissHint(); setTaskForm("new"); }}>
+                <Plus size={20} />
+              </button>
+              {hint && <aside id="first-task-tip">
+                <svg aria-hidden="true" preserveAspectRatio="none" viewBox="0 0 90 100" fill="none" stroke="#ffd3a9" strokeWidth="2.2" strokeLinecap="round">
+                  <path d="M6 96 Q49 94 54 76 C59 54 29 66 45 75 Q71 86 78 7 M67 16 L78 5 L85 19"/>
+                </svg>
+                轻点＋，添加第一项任务
+              </aside>}
+            </div>
           )}
           {page === "calendar" && (
             <button
@@ -283,7 +313,8 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
             </button>
           )}
         </div>
-      </header>
+      </header>}
+      {hint && <button className="intro-shade" aria-label="关闭引导" onClick={dismissHint} />}
       {(app.error || app.saveIssue || pendingBackup) && (
         <div className="storage-warning" role="alert">
           {app.error || app.saveIssue || "有一份待保存备份，可在设置中导出。"}
@@ -297,39 +328,25 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
             today={today}
             onFinish={finish}
             onMenu={(task) => setTaskMenu(task)}
-            onArrange={() => {
-              setSelection(dailyTasks(data, today, schedule).map((task) => task.id));
-              setChooser(true);
-            }}
             onTodo={() => changePage("pool")}
             onToggleStep={toggleStep}
             onOpenSplit={(task) => setSplitTask(task)}
           />
         )}
         {page === "achievement" && (
-          <AchievementPage
+          <AchievementPage onWeekly={() => changePage("weekly")}
             update={update}
             data={data}
             today={today}
-            onMainline={(mode) => {
-              void update((previous) => setMainline(previous, today, mode)).then(
-                (result) => {
-                  if (result?.status === "saved")
-                    setToast(`本周主线：${MAINLINE_NAME[mode]}`);
-                },
-              );
-            }}
           />
         )}
         {page === "pool" && (
           <PoolPage
+            onEdit={task=>setTaskForm(task)}
             data={data}
             today={today}
-            view={poolView}
-            setView={setPoolView}
-            onMenu={(task) => setTaskMenu(task)}
+            update={update}
             onBack={() => changePage("daily")}
-            onOpenSplit={(task) => setSplitTask(task)}
           />
         )}
         {page === "calendar" && (
@@ -347,7 +364,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
         )}
         {page === "kalami" && <KalamiPage data={data} today={today} />}
       </main>
-      <nav className="bottom-nav" aria-label="主要导航">
+      {page !== "pool" && <nav className="bottom-nav" aria-label="主要导航">
         {[
           {
             key: "achievement" as const,
@@ -382,8 +399,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
             ),
           },
         ].map(({ key, label, renderIcon }) => {
-          // The todo list lives under daily, so daily stays highlighted there.
-          const active = page === key || (key === "daily" && page === "pool");
+          const active = page === key;
           return (
             <button
               key={key}
@@ -396,8 +412,9 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
             </button>
           );
         })}
-      </nav>
+      </nav>}
       </>}
+      {flight > 0 && <RewardFlight key={flight} />}
       {app.toast && (
         <div className="toast" role="status">
           <KalamiIcon size={18} />
@@ -407,12 +424,12 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
       {taskForm && (
         <Modal
           {...sync}
-          title={taskForm === "new" ? "添加任务" : "调整任务"}
+          title="调整任务"
           close={() => setTaskForm(null)}
         >
           <TaskForm
             plan={schedule}
-            existing={taskForm === "new" ? undefined : taskForm}
+            existing={taskForm}
             today={today}
             defaultToday={page === "daily" && Object.hasOwn(data.daily, today)}
             close={() => setTaskForm(null)}
@@ -448,18 +465,6 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
           close={() => setSplitTask(null)}
           task={splitTask}
           base={splitTaskBase.current}
-        />
-      )}
-      {chooser && (
-        <ChooserSheet
-          sync={sync}
-          update={update}
-          close={() => setChooser(false)}
-          candidates={chooserCandidates(data, today, selection)}
-          selection={selection}
-          setSelection={setSelection}
-          today={today}
-          base={chooserBase.current}
         />
       )}
       {daySheet && (

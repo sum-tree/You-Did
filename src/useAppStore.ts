@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { cleanupDuplicateTasks, ensureWeek, localDate } from "./domain.ts";
+import { recordAssignments, cleanupDuplicateTasks, ensureWeek, localDate } from "./domain.ts";
 import type { AppData } from "./domain.ts";
 import { loadAppData, saveChange, STORAGE_KEY } from "./storage.ts";
 import type { SaveResult, Snapshot } from "./storage.ts";
@@ -72,7 +72,7 @@ export function useAppStore(onBlocked: () => void) {
         store,
         navigator.locks,
         base,
-        change,
+        restore ? change : previous => recordAssignments(change(previous),localDate()),
         restore,
       );
       accept(result.snapshot);
@@ -90,12 +90,20 @@ export function useAppStore(onBlocked: () => void) {
   };
   useEffect(() => {
     void navigator.storage?.persist?.().catch(() => {});
-    const updateDate = () => setToday(localDate());
-    const timer = setInterval(updateDate, 30000);
+    let timer: number;
+    const updateDate = () => {
+      window.clearTimeout(timer);
+      const now = new Date();
+      setToday(localDate(now));
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = window.setTimeout(updateDate, midnight.getTime() - now.getTime());
+    };
+    updateDate();
     window.addEventListener("focus", updateDate);
     document.addEventListener("visibilitychange", updateDate);
     return () => {
-      clearInterval(timer);
+      window.clearTimeout(timer);
       window.removeEventListener("focus", updateDate);
       document.removeEventListener("visibilitychange", updateDate);
     };
@@ -141,9 +149,10 @@ export function useAppStore(onBlocked: () => void) {
     }
     const plan = data.lines?.plan;
     if (plan) {
-      if (ensurePlanWeek(snapshot.current.data, plan, today) === snapshot.current.data) return;
+      const next = recordAssignments(ensurePlanWeek(snapshot.current.data,plan,today),today);
+      if (next === snapshot.current.data) return;
       saving.current = true;
-      void saveChange(store, navigator.locks, snapshot.current, previous => ensurePlanWeek(previous, plan, today))
+      void saveChange(store, navigator.locks, snapshot.current, () => next)
         .then(result => { if (result.status === "error") setSaveIssue(result.message); else accept(result.snapshot); })
         .finally(() => { saving.current = false; });
       return;

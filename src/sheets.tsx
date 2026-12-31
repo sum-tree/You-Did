@@ -163,7 +163,7 @@ export function TaskMenuSheet({
                 );
                 if (!result) return;
                 close();
-                notify("任务已清空，可在待办「已清空」中恢复。");
+                notify("任务已清空，可在设置的「已清空任务」中恢复。");
               }}
             >
               清空任务<span>可恢复</span>
@@ -239,93 +239,6 @@ export function TaskMenuSheet({
           </>
         )}
       </div>
-    </Modal>
-  );
-}
-
-export function ChooserSheet({
-  sync,
-  update,
-  close,
-  candidates,
-  selection,
-  setSelection,
-  today,
-  base,
-}: Omit<SheetProps, "notify"> & {
-  candidates: Task[];
-  selection: string[];
-  setSelection: (change: (previous: string[]) => string[]) => void;
-  today: string;
-  base: Snapshot;
-}) {
-  return (
-    <Modal {...sync} title="安排今天的小事" close={close}>
-      <p className="form-note">选择要专注的任务，默认推荐3项。</p>
-      <div className="chooser-list">
-        {candidates.length ? (
-          candidates.map((task) => (
-            <label key={task.id}>
-              <input
-                type="checkbox"
-                checked={selection.includes(task.id)}
-                onChange={(e) =>
-                  setSelection((previous) =>
-                    e.target.checked
-                      ? [...previous, task.id]
-                      : previous.filter((id) => id !== task.id),
-                  )
-                }
-              />
-              <span>
-                {task.title}
-                <small>
-                  {CATEGORY[task.category].short} ·{" "}
-                  {dateLabel(task.dueDate, today)}
-                </small>
-              </span>
-            </label>
-          ))
-        ) : (
-          <p className="muted">先在待办添加本周任务，再来安排今天。</p>
-        )}
-      </div>
-      <button
-        className="primary"
-        onClick={async () => {
-          // Save only what the panel shows, so hidden duplicates of a weekly
-          // series never sneak into today's list.
-          const visible = new Set(candidates.map((task) => task.id));
-          const result = await update(
-            (previous) =>
-              chooseDaily(
-                previous,
-                localDate(),
-                selection.filter((id) => visible.has(id)),
-              ),
-            base,
-          );
-          if (!result) return;
-          close();
-        }}
-      >
-        保存今日安排
-        <Check size={18} />
-      </button>
-      <button
-        className="text-button full"
-        onClick={async () => {
-          const result = await update((previous) => {
-            const days = { ...previous.daily };
-            delete days[localDate()];
-            return { ...previous, daily: days };
-          }, base);
-          if (!result) return;
-          close();
-        }}
-      >
-        恢复自动安排
-      </button>
     </Modal>
   );
 }
@@ -482,6 +395,12 @@ export function SettingsSheet({
   snapshot: { current: Snapshot };
 }) {
   const recovery = recoveryBackup();
+  const cleared = useMemo(() => {
+    const closed = archivedIds(data);
+    return data.tasks.filter(t => t.status === "archived" && !closed.has(t.id) &&
+      (!t.id.startsWith("plan:") || (t.plannedWeek === weekStart(today) &&
+        data.lines?.plan?.items[t.category].some(i => t.id.startsWith(`plan:${i.id}:`)))));
+  }, [data, today]);
   const [managing, setManaging] = useState(false);
   const managementData = useMemo(() => {
     if (!managing || !data.lines || data.lines.plan) return data;
@@ -495,9 +414,9 @@ export function SettingsSheet({
     base: Snapshot;
   } | null>(null);
 
-  function openTutorial(page: 1 | 2 | 3) {
+  function editLines() {
     close();
-    window.dispatchEvent(new CustomEvent("you-did:show-tutorial", { detail: page }));
+    window.dispatchEvent(new CustomEvent("you-did:show-tutorial", { detail: 1 }));
   }
 
   if (managing && !blocked && managementData.lines?.plan) {
@@ -505,7 +424,7 @@ export function SettingsSheet({
       <Modal {...sync} title="设置" close={close}>
         <ArchivePanel data={managementData} today={today}
           onBack={() => setManaging(false)}
-          onEdit={() => openTutorial(1)}
+          onEdit={editLines}
           onSave={async next => {
             const base = snapshot.current;
             if (base.data !== data) return false;
@@ -519,43 +438,28 @@ export function SettingsSheet({
     <Modal {...sync} title="设置" close={close}>
       <div className="settings-section">
         <h3>主线与任务</h3>
-        <div className="tutorial-links">
-          <button type="button" className="outline-button"
+        <button type="button" className="outline-button full"
             disabled={blocked || !data.lines}
             onClick={() => { setStagedImport(null); setManaging(true); }}>
             主线管理
           </button>
-          <button type="button" className="outline-button" onClick={() => openTutorial(2)}>日常任务</button>
-          <button type="button" className="outline-button" onClick={() => openTutorial(3)}>临时任务</button>
-        </div>
-      </div>
-      <div className="settings-section">
-        <h3>学习进度</h3>
-        <p>共13周课程 + 2周考试；按实际教学周自动推进，也可手动微调。</p>
-        <label className="course-setting">
-          当前第
-          <select
-            aria-label="当前学期周数"
-            value={data.courseWeek}
-            onChange={(e) => {
-              const courseWeek = Number(e.target.value);
-              void update((previous) => ({
-                ...previous,
-                courseWeek,
-              }));
-            }}
-          >
-            {Array.from({ length: 15 }, (_, i) => (
-              <option value={i + 1} key={i}>
-                {i + 1}
-              </option>
-            ))}
-          </select>
-          周 / 共15周
-        </label>
       </div>
       <div className="settings-section">
         <h3>保存你的每一步</h3>
+        {cleared.length > 0 && <details className="cleared-tasks">
+          <summary>已清空任务</summary>
+          {cleared.map(task => <div key={task.id}>
+            <span>{task.title}</span>
+            <button className="text-button" onClick={async () => {
+              const saved = await update(previous => ({
+                ...previous,
+                tasks: previous.tasks.map(t => t.id === task.id && t.status === "archived"
+                  ? { ...t, status: "open" as const } : t),
+              }));
+              if (saved) notify("任务已恢复。");
+            }}>恢复</button>
+          </div>)}
+        </details>}
         {hasPending &&
           (!confirmDiscard ? (
             <button

@@ -18,7 +18,7 @@ function initialPlan(): Plan {
   }
 }
 export function Tutorial() {
-  const [open, setOpen] = useState(() => { try { return new URLSearchParams(location.search).get("tutorial") === "1" || localStorage.getItem(seen) !== "yes"; } catch { return true; } });
+  const [open, setOpen] = useState(() => new URLSearchParams(location.search).get("tutorial") === "1");
   const [step, setStep] = useState(1);
   const original = useRef<string | null>(null);
   const [base, setBase] = useState(initialPlan);
@@ -89,12 +89,8 @@ export function Tutorial() {
       setStep(3);
     } finally { setSaving(false); }
   }
-  function finish() {
-    try { sessionStorage.setItem("you-did:daily-intro", "yes"); } catch { /* Navigation still works. */ }
-    close();
-  }
   if (!open) return <App />;
-  const ready = changed.every(m => !base.items[m].length || keep[m] !== undefined) && modes.every(m => new Set(draft.items[m].map(i => i.title.trim())).size === draft.items[m].length && draft.items[m].every(i => i.title.trim() && Number.isInteger(i.frequency) && i.frequency >= 1 && i.frequency <= 100));
+  const ready = changed.every(m => !base.items[m].length || keep[m] !== undefined) && modes.every(m => new Set(draft.items[m].map(i => i.title.trim())).size === draft.items[m].length && draft.items[m].every(i => i.title.trim() && Number.isInteger(i.frequency) && i.frequency >= 1 && i.frequency <= (i.cadence==="monthly"?31:i.cadence==="weekly"?7:100)));
   const screen = (addTask?: () => void) => <div className="app-shell">
     <header className="app-header"><div className="wordmark"><span className="brand-mark"><Check size={19} strokeWidth={3}/></span>You Did<span className="brand-dot">!</span></div></header>
     <main>
@@ -139,11 +135,13 @@ export function Tutorial() {
             <label><input type="radio" checked={keep[m] === true} onChange={() => chooseKeep(m, true)}/> 保留任务</label>
             <label><input type="radio" checked={keep[m] === false} onChange={() => chooseKeep(m, false)}/> 不保留，重新设置</label>
           </div>}
-          {draft.items[m].length > 0 && <div className="tutorial-columns tutorial-column-labels" aria-hidden="true"><span>任务</span><span>每周次数</span><span>优先级</span><span/></div>}
+          {draft.items[m].length > 0 && <div className="tutorial-columns tutorial-column-labels" aria-hidden="true"><span>任务</span><span>打卡频次</span><span/></div>}
           {draft.items[m].map((item, index) => <div className="tutorial-columns" key={item.id}>
             <input aria-label={`任务 ${index + 1}`} className="tutorial-input" value={item.title} maxLength={100} placeholder="如 简历x5" onChange={e => updateItems(m, list => list.map((v, i) => i === index ? { ...v, title: e.target.value } : v))}/>
-            <input aria-label={`每周次数 ${index + 1}`} className="tutorial-input" type="number" min="1" max="100" value={item.frequency} onChange={e => updateItems(m, list => list.map((v, i) => i === index ? { ...v, frequency: Number(e.target.value) } : v))}/>
-            <select aria-label={`优先级 ${index + 1}`} className="tutorial-input" value={item.priority} onChange={e => updateItems(m, list => list.map((v, i) => i === index ? { ...v, priority: Number(e.target.value) as 0 | 1 | 2 } : v))}><option value={0}>P0</option><option value={1}>P1</option><option value={2}>P2</option></select>
+            {item.cadence === "fixed" ? <small>每周 {item.weekdays?.length} 天</small> :
+              <label className="repeat-edit">{item.cadence === "monthly" ? "月" : "周"}
+              <input aria-label={`每${item.cadence === "monthly" ? "月" : "周"}次数 ${index + 1}`} className="tutorial-input" type="number" min="1" max={item.cadence==="monthly"?31:item.cadence==="weekly"?7:100} value={item.frequency} onChange={e => updateItems(m, list => list.map((v, i) => i === index ? { ...v, frequency: Number(e.target.value) } : v))}/>
+              </label>}
             <button className="icon-button" aria-label="移除任务" onClick={() => updateItems(m, list => list.filter((_, i) => i !== index))}><Trash2 size={16}/></button>
           </div>)}
           <button className="text-button" onClick={() => updateItems(m, list => [...list, newItem()])}><Plus size={16}/> 添加任务</button>
@@ -152,7 +150,7 @@ export function Tutorial() {
       {error && <p role="alert" className="form-note">{error}</p>}
       <div className="section-heading tutorial-actions">
         <button className="text-button" disabled={saving} onClick={step === 1 ? close : () => setStep(step - 1)}>{step === 1 ? "稍后设置" : "上一步"}</button>
-        <button className="pill-button" disabled={saving || (step === 1 ? !firstReady : step === 2 && !ready)} onClick={step === 1 ? next : step === 2 ? saveSetup : finish}>{saving ? "保存中" : step === 1 ? "下一步" : step === 2 ? "下一页" : "完成"}</button>
+        <button className="pill-button" disabled={saving || (step === 1 ? !firstReady : step === 2 && !ready)} onClick={step === 1 ? next : step === 2 ? saveSetup : close}>{saving ? "保存中" : step === 1 ? "下一步" : step === 2 ? "下一页" : "完成"}</button>
       </div>
     </main>
   </div>;

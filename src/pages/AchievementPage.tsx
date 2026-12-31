@@ -1,14 +1,12 @@
-import { ChevronDown, Lock } from "lucide-react";
+import { ChartColumn } from "lucide-react";
 import {
-  addDays,
-  canChangeMainline,
   mainlineFor,
   weekStart,
   stageWeeks,
 } from "../domain.ts";
 import type { AppData, Mainline } from "../domain.ts";
-import { categoryIcon, Progress, shortDate } from "../components.tsx";
-import { archivedIds, focusFirst } from "../mainlines.ts";
+import { categoryIcon, Progress } from "../components.tsx";
+import { archivedIds } from "../mainlines.ts";
 import type { Update } from "../useAppStore.ts";
 import { defaultNames } from "../achievementNames.ts";
 
@@ -21,13 +19,11 @@ const MAINLINES: Mainline[] = ["job", "course", "speech"];
 export function AchievementPage({
   data,
   today,
-  update,
-  onMainline,
+  update, onWeekly,
 }: {
   data: AppData;
   today: string;
-  update: Update;
-  onMainline: (mode: Mainline) => void;
+  update: Update; onWeekly: () => void;
 }) {
   const week = weekStart(today);
   const plan = data.lines?.plan;
@@ -37,37 +33,8 @@ export function AchievementPage({
   const names = plan?.names ?? defaultNames;
   const { order, list, move, warning } = useAchievementOrder(data.lines?.order ?? MAINLINES, update);
   const mainline = plan?.focus ?? mainlineFor(data, week);
-  const mainlineOpen = Boolean(plan) || canChangeMainline(data, today);
   return (
     <>
-      <div className="week-row">
-        <p className="week-range">
-          本周 · {shortDate(week)} — {shortDate(addDays(week, 6))}
-        </p>
-        <label
-          className={`mainline-chip ${mainlineOpen ? "" : "locked"}`}
-          title={
-            plan ? "选择本周重点，同优先级时优先安排" : mainlineOpen
-              ? "本周主线：完成揾工任务前可更换"
-              : "本周已完成揾工任务，主线已锁定"
-          }
-        >
-          <span className="visually-hidden">本周重点</span>
-          <select
-            value={mainline}
-            disabled={!mainlineOpen}
-            onChange={(e) => { const focus = e.target.value as Mainline; if (plan) void update(p => ({ ...p, lines: { ...p.lines!, order: focusFirst(p.lines!.order, focus), plan: { ...p.lines!.plan!, focus } } })); else onMainline(focus); }}
-          >
-            {MAINLINES.map((mode) => (
-              <option key={mode} value={mode}>
-                {names[mode]}
-              </option>
-            ))}
-          </select>
-          {mainlineOpen ? <ChevronDown size={13} /> : <Lock size={12} />}
-        </label>
-      </div>
-      <h2 className="section-title">本周成就</h2>
       {warning && <p role="status">{warning}</p>}
       <div ref={list} className="achievement-list">
       {order.map((mode, index) => {
@@ -105,6 +72,7 @@ export function AchievementPage({
         </section>;
       })}
       </div>
+      <button className="week-launch" aria-label="周总结" title="周总结" onClick={onWeekly}><ChartColumn size={22}/></button>
     </>
   );
 }

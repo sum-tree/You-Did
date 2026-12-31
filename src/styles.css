@@ -2674,7 +2674,7 @@ button.cantonese-timer-header {
 .tutorial-item .form-field-label:nth-child(2) { width: 76px; }
 .tutorial-focus { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .tutorial-actions { margin-top: 22px; }
-.tutorial-columns { display: grid; grid-template-columns: minmax(0, 1fr) 62px 60px 26px; align-items: center; gap: 6px; margin: 8px 0; }
+.tutorial-columns { display: grid; grid-template-columns: minmax(0, 1fr) 76px 26px; align-items: center; gap: 6px; margin: 8px 0; }
 .tutorial-columns .tutorial-input { min-width: 0; width: 100%; margin: 0; padding: 8px 5px; }
 .tutorial-column-labels { font-size: 11px; color: var(--muted); }
 .tutorial-columns .icon-button { min-width: 0; width: 26px; padding: 0; }
@@ -2696,7 +2696,7 @@ button.cantonese-timer-header {
 
 .tutorial-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .tutorial-links .outline-button { padding-inline: 4px; min-height: 40px; font-size: 12px; }
-.achievement-list { display: grid; gap: 10px; margin-top: 10px; }
+.achievement-list { display: grid; gap: 10px; }
 .achievement-list .achievement-line {
   margin: 0;
   min-width: 0;
@@ -2715,3 +2715,45 @@ button.cantonese-timer-header {
 @media (prefers-reduced-motion: no-preference) {
   .reordering .achievement-line:not(.lifted) { transition: transform .16s ease; }
 }
+
+/* First visit */
+.intro-target,.daily-add { position:relative; display:flex; }
+.intro-target { z-index:51; }
+.intro-target .add-button { box-shadow:0 0 0 7px var(--paper),0 0 0 8px #ffffff6b,0 6px 24px #1113; }
+.intro-shade { position:fixed; z-index:50; inset:0; background:#151e19b8; }
+.intro-target aside { pointer-events:none; position:absolute; right:-3px; top:164px; width:min(260px,82vw); color:white; text-align:right; letter-spacing:.4px; font-size:18px; font-weight:700; line-height:1.65; }
+.intro-target aside svg { position:absolute; right:6px; bottom:calc(100% + 6px); width:96px; height:107px; }
+.daily-quiet { text-align:center; margin-top:clamp(80px,20vh,210px); }
+.daily-quiet h3 { margin-top:21px; font-size:17px; }
+.daily-quiet p { font-size:13px; color:#7b8374; margin-top:9px; }
+.daily-quiet div { display:flex; gap:8px; align-items:center; justify-content:center; color:#cb915a; font-size:21px; }
+.daily-quiet svg { transform:rotate(-9deg); filter:drop-shadow(0 8px 0 #eae9df); }
+.daily-quiet span:first-child { margin-top:-40px; font-size:15px; }
+
+/* Manual daily selection */
+.pool-shell { padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+.pool-shell main { padding-top:calc(14px + env(safe-area-inset-top)); }
+.todo-title { display:grid; grid-template-columns:44px 1fr 44px; align-items:center; margin-bottom:14px; }
+.todo-title h1 { font-size:19px; text-align:center; }
+.todo-title button { height:44px; display:flex; align-items:center; padding:0; color:#687464; }
+.todo-list { overflow:hidden; border:1px solid #e7e5da; border-radius:18px; background:#fffefa; }
+.todo-item { display:flex; align-items:center; min-height:56px; justify-content:space-between; padding:6px 15px; gap:10px; }
+.todo-item + .todo-item { border-top:1px solid #65785a20; }
+.todo-item.selected { background:#eaf0e4; color:#40563e; }
+.todo-item .todo-toggle { flex-shrink:0; width:25px; height:25px; display:grid; place-items:center; padding:0; border:1.5px solid #a7b39d; border-radius:50%; position:relative; }
+.todo-toggle::after { content:""; position:absolute; inset:-9px; }
+.todo-item.selected .todo-toggle { background:#435c40; border-color:#435c40; color:white; }
+
+.cleared-tasks { margin-top:12px; font-size:13px; }
+.cleared-tasks summary { cursor:pointer; color:#67705e; }
+.cleared-tasks div { display:flex; align-items:center; justify-content:space-between; gap:10px; overflow-wrap:anywhere; }
+.cleared-tasks button { flex-shrink:0; }
+.todo-name { flex:1; align-self:stretch; padding:0; text-align:left; touch-action:pan-y; -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; font-size:14px; font-weight:550; overflow-wrap:anywhere; }
+.todo-actions { background:none; border:0; width:min(340px,90vw); margin:auto; padding:0; color:var(--ink); }
+.todo-actions::backdrop { background:#222b2480; backdrop-filter:blur(4px); }
+.todo-actions h2,.todo-actions>div { background:var(--paper); border-radius:20px; overflow:hidden; }
+.todo-actions h2 { padding:22px; font-size:16px; overflow-wrap:anywhere; }
+.todo-actions>div { margin:10px auto 0; width:76%; padding:0 16px; }
+.todo-actions button { width:100%; min-height:51px; display:flex; align-items:center; justify-content:space-between; font-size:15px; }
+.todo-actions .danger { color:#b34031; border-top:1px solid var(--line); }
+.todo-actions p { padding:16px 4px 10px; font-size:14px; line-height:1.65; }

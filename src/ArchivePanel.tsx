@@ -93,7 +93,7 @@ export function ArchivePanel({data,today,onSave,onBack,onEdit}:{
         </div>}
         {stage && end && start>end && <p role="alert">结束日期不能早于开始日期</p>}
       </section>
-      {carry && plan.items[mode].length>0 && <><h2>沿用的日常任务</h2>{plan.items[mode].map(t=><div className="archive-row archive-task" key={t.id}><Check size={16}/><span>{t.title}</span><small>每周 {t.frequency} 次 · P{t.priority}</small></div>)}</>}
+      {carry && plan.items[mode].length>0 && <><h2>沿用的日常任务</h2>{plan.items[mode].map(t=><div className="archive-row archive-task" key={t.id}><Check size={16}/><span>{t.title}</span><small>每{t.cadence === "monthly" ? "月" : "周"} {t.frequency} 次</small></div>)}</>}
       <p>原主线的完成记录可随时回看，卡拉米余额不变。</p>
       {error && <p role="alert">{error}</p>}
       <button disabled={!ready||saving} className="primary" onClick={save}>{carry?"确认归档并延续":"确认归档并新建"}<ArrowRight size={16}/></button>

@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { completeTask, uncompleteTask, balance, validateData } from "../src/domain.ts";
+import { expectedReward, createTask, frequentNames } from "../src/taskCreation.ts";
+import { ensurePlanWeek } from "../src/planWeek.ts";
+import { loadAppData, readBackup } from "../src/storage.ts";
+
+const monday = "2026-12-28";
+const fresh = () => loadAppData({ getItem: () => null }).data;
+const input = {title:"阅读文献",category:"course",cadence:"once",coins:6,frequency:1,dueDate:""};
+const refresh = (data,day) => ensurePlanWeek(data,data.lines.plan,day);
+const open = data => data.tasks.filter(t=>t.status==="open");
+const restore = data => readBackup(JSON.stringify(data)).value;
+
+test("counted task preserves partial progress and pays only on the last tap",()=>{
+  let data=createTask(fresh(),{...input,target:3},monday);
+  const id=data.tasks[0].id;
+  data=restore(completeTask(data,id,monday));
+  assert.equal(data.tasks[0].progress,1);
+  data=completeTask(data,id,monday);
+  assert.equal(balance(data),0);
+  assert.equal(data.completions.length,0);
+  data=restore(completeTask(data,id,monday));
+  assert.equal(balance(completeTask(data,id,monday)),6);
+  assert.equal(data.completions.length,1);
+  const undone=uncompleteTask(data,id,monday);
+  assert.equal(undone.tasks[0].progress,2);
+  assert.equal(balance(undone),0);
+  assert.equal(balance(completeTask(undone,id,monday)),6);
+});
+
+test("fixed days skip other dates, expire at the deadline and keep completion records",()=>{
+  let data=createTask(fresh(),{...input,cadence:"fixed",frequency:2,weekdays:[2,4],dueDate:"2026-12-31"},monday);
+  assert.equal(open(data).length,0);
+  data=refresh(restore(data),"2026-12-29");
+  assert.equal(open(data).length,1);
+  data=completeTask(data,open(data)[0].id,"2026-12-29");
+  assert.equal(open(refresh(data,"2026-12-29")).length,0);
+  assert.equal(open(refresh(data,"2026-12-30")).length,0);
+  data=refresh(data,"2026-12-31");
+  assert.equal(open(data).length,1);
+  data=refresh(data,"2027-01-05");
+  assert.equal(open(data).length,0);
+  assert.equal(balance(restore(data)),6);
+});
+
+test("weekly quota resets Monday, monthly quota resets on the first, without duplicate awards",()=>{
+  for(const cadence of ["weekly","monthly"]){
+    let data=createTask(fresh(),{...input,cadence,frequency:2},monday);
+    for(const day of [monday,"2026-12-29"]){
+      data=refresh(data,day);
+      assert.equal(open(data).length,1);
+      data=completeTask(data,open(data)[0].id,day);
+      assert.equal(open(refresh(data,day)).length,0);
+    }
+    assert.equal(open(refresh(data,"2026-12-31")).length,0);
+    data=refresh(restore(data),"2027-01-01");
+    assert.equal(open(data).length,cadence==="weekly"?0:1);
+    data=refresh(data,"2027-01-04");
+    assert.equal(open(data).length,1);
+    assert.equal(refresh(data,"2027-01-04"),data);
+    assert.equal(balance(data),12);
+    assert.equal(validateData(data),true);
+    assert.equal(frequentNames(data).length,1);
+  }
+});
+
+test("common names rank repeat use, not automatically generated open copies",()=>{
+  let data=createTask(fresh(),input,monday);
+  data=createTask(data,{...input,title:"散步"},monday);
+  data=createTask(data,input,monday);
+  assert.deepEqual(frequentNames(data).map(x=>x.title),["阅读文献","散步"]);
+  assert.equal(validateData(createTask(data,{...input,coins:21},monday)),false);
+});
+
+test("both sliders determine the saved reward without changing earlier awards",()=>{
+  let data = fresh();
+  const rewards = [];
+  for (const importance of [0,1]) {
+    for (const motivation of [0,1,2]) {
+      const coins = expectedReward(importance,motivation);
+      data = createTask(data,{...input,coins},monday);
+      data = restore(completeTask(data,data.tasks.at(-1).id,monday));
+      rewards.push(coins);
+      assert.deepEqual(data.rewards.map(r=>r.amount),rewards);
+    }
+  }
+  assert.deepEqual(rewards,[4,2,1,8,4,2]);
+});

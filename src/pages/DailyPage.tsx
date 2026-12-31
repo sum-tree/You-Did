@@ -7,7 +7,6 @@ import {
   Pause,
   Play,
   RotateCcw,
-  Settings2,
   Timer,
 } from "lucide-react";
 import {
@@ -149,7 +148,7 @@ function CantoneseTimer({
   const secs = elapsed % 60;
   const timeStr = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   const progressPercent = Math.min(100, Math.round((elapsed / 1800) * 100));
-  const currentTier = mins >= 30 ? 2 : mins >= 15 ? 1 : 0;
+  const currentTier = task.coins ?? (mins >= 30 ? 2 : mins >= 15 ? 1 : 0);
 
   return (
     <div className={`cantonese-timer-block ${open ? "is-open" : "is-collapsed"}`}>
@@ -181,7 +180,7 @@ function CantoneseTimer({
       {open && (
         <>
 
-      <div className="cantonese-milestones-track">
+      {task.coins ? <p className="reward-hint">满 15 分钟可结算 {task.coins} 卡拉米</p> : <div className="cantonese-milestones-track">
         <div className="cantonese-milestones">
           <div
             className={`cantonese-milestone milestone-15 ${elapsed >= 900 ? "reached" : ""}`}
@@ -209,8 +208,7 @@ function CantoneseTimer({
           />
           <div className="cantonese-marker marker-15" title="15分钟 (1卡拉米)" />
         </div>
-      </div>
-
+      </div>}
       <div className="cantonese-timer-controls">
         {!timerState.running && elapsed === 0 && (
           <button
@@ -285,7 +283,6 @@ export function DailyPage({
   today,
   onFinish,
   onMenu,
-  onArrange,
   onTodo,
   onToggleStep,
   onOpenSplit,
@@ -294,7 +291,6 @@ export function DailyPage({
   today: string;
   onFinish: (task: Task, duration?: number) => void;
   onMenu: (task: Task) => void;
-  onArrange: () => void;
   onTodo: () => void;
   onToggleStep?: (task: Task, stepId: string) => void;
   onOpenSplit?: (task: Task) => void;
@@ -311,13 +307,6 @@ export function DailyPage({
       <div className="page-bar">
         <h1>{longDate(today, true)}</h1>
         <div className="page-actions">
-          <button
-            className="text-button"
-            onClick={onArrange}
-          >
-            手动安排
-            <Settings2 size={14} />
-          </button>
           <button className="pill-button" onClick={onTodo}>
             待办
             <ChevronRight size={14} />
@@ -326,7 +315,7 @@ export function DailyPage({
       </div>
       <p className="summary-line">
         今日完成 <strong>{completedToday.length}</strong> 项 · 获得{" "}
-        <KalamiIcon size={14} /> <strong>{earnedToday}</strong> 卡拉米
+        <KalamiIcon size={14} /> <strong>x{earnedToday}</strong>
       </p>
       <div className="task-stack">
         {todayList.length ? (
@@ -365,10 +354,11 @@ export function DailyPage({
                   <h3>{task.title}</h3>
                   <div className="task-meta">
                     <span className={`tag ${task.category}`}>
-                      {CATEGORY[task.category].short}
+                      {schedule?.names[task.category] ?? CATEGORY[task.category].short}
                     </span>
-                    {!done && task.priority === 0 && (
-                      <span className="priority-badge">P0 优先</span>
+                    {task.target && <span className="task-counter">已打卡 {task.progress ?? 0} / {task.target} 次</span>}
+                    {!done && task.rating?.importance === 1 && (
+                      <span className="priority-badge">重要</span>
                     )}
                     {task.dueDate && !done && (
                       <span
@@ -378,7 +368,7 @@ export function DailyPage({
                       </span>
                     )}
                   </div>
-                  {task.kind !== "cantonese" && taskRewardHint(task, today) && (
+                  {(task.kind !== "cantonese" || task.coins) && taskRewardHint(task, today) && (
                     <p className="reward-hint">{taskRewardHint(task, today)}</p>
                   )}
                   {task.kind === "cantonese" && !done && (
@@ -530,7 +520,10 @@ export function DailyPage({
             );
           })
         ) : (
-          <p className="empty-line">今天暂无任务</p>
+          <div className="daily-quiet">
+            <div aria-hidden="true"><span>✦</span><KalamiIcon size={62}/><span>✧</span></div>
+            <h3>今天，慢慢来</h3><p>想做的事，记下来就好。</p>
+          </div>
         )}
       </div>
     </>

@@ -599,7 +599,8 @@ test("each series appears once a day and English waits for Cantonese", () => {
   data = finishAll(data, [auto("cantonese", 2)], nextDay);
   assert.deepEqual(
     dailyTasks(data, "2026-10-14").map((t) => t.id),
-    [auto("resume", 2), auto("cantonese", 3), auto("english", 1)],
+    // Once unlocked, the higher reward takes precedence within speech.
+    [auto("resume", 2), auto("english", 1), auto("cantonese", 3)],
   );
 });
 test("overdue tasks outrank built-in weekly series", () => {

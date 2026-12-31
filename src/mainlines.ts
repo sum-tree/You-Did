@@ -1,5 +1,5 @@
 import { modes, parsePlan, validStage, type Plan, type PlannedItem, type Stage } from "./achievementNames.ts";
-import { validDate, type AppData, type Mainline, type Task } from "./domain.ts";
+import { validRating, validDate, type AppData, type Mainline, type Task } from "./domain.ts";
 
 export type Archive = {
   id: string;
@@ -34,6 +34,13 @@ function validItems(items: PlannedItem[]) {
   return Array.isArray(items) && new Set(items.map(i => i?.id)).size === items.length &&
     items.every(i => i && typeof i.id === "string" && !!i.id && i.id.length <= 75 &&
       typeof i.title === "string" && !!i.title.trim() && i.title.length <= 200 &&
+      validRating(i.rating) &&
+      (i.coins === undefined || (Number.isInteger(i.coins) && i.coins >= 1 && i.coins <= 20)) &&
+      (i.target === undefined || (Number.isInteger(i.target) && i.target >= 2 && i.target <= 999)) &&
+      (!i.until || validDate(i.until)) &&
+      (i.cadence === undefined || ["fixed","weekly","monthly"].includes(i.cadence)) &&
+      (i.cadence !== "fixed" || (Array.isArray(i.weekdays) && i.weekdays.length > 0 &&
+        i.weekdays.every(day => Number.isInteger(day) && day >= 0 && day <= 6))) &&
       Number.isInteger(i.frequency) && i.frequency >= 1 && i.frequency <= 100 && [0,1,2].includes(i.priority));
 }
 
@@ -90,7 +97,7 @@ export function replaceLine(data: AppData, category: Mainline, today: string,
     items: structuredClone(plan.items[category]), closed: today,
     taskIds: owned.map(t => t.id), unfinished: [...unfinished],
   };
-  const items = next.carry ? archive.items.map(i => ({...i, id: crypto.randomUUID()})) : [];
+  const items = next.carry ? archive.items.map(({until: _oldDeadline, ...i}) => ({...i, id: crypto.randomUUID()})) : [];
   const stages = { ...plan.stages };
   if (next.stage) stages[category] = { ...next.stage };
   else delete stages[category];

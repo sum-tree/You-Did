@@ -1,7 +1,18 @@
-import { validDate, type Mainline } from "./domain.ts";
+import { validDate, type Mainline, type Rating } from "./domain.ts";
 
 export const modes: Mainline[] = ["job", "course", "speech"];
-export type PlannedItem = { id: string; title: string; frequency: number; priority: 0 | 1 | 2 };
+export type PlannedItem = {
+  id: string;
+  title: string;
+  frequency: number;
+  priority: 0 | 1 | 2;
+  cadence?: "fixed" | "weekly" | "monthly";
+  weekdays?: number[];
+  until?: string;
+  target?: number;
+  coins?: number;
+  rating?: Rating;
+};
 export type Stage = { start: string; end: string };
 export function validStage(stage: Stage) {
   return !!stage && validDate(stage.start) && validDate(stage.end) && stage.start <= stage.end;

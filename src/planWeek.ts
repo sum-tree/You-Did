@@ -1,6 +1,6 @@
 import { archivedIds } from "./mainlines.ts";
 import { defaultNames, modes, type Plan } from "./achievementNames.ts";
-import { isGenerated, mainlineFor, weekStart, type AppData, type Task } from "./domain.ts";
+import { dateObject, isGenerated, mainlineFor, weekStart, type AppData, type Task } from "./domain.ts";
 
 // Older installations may only have weekly task copies, with no saved plan.
 export function planFromTasks(data: AppData, date: string): Plan {
@@ -21,17 +21,44 @@ export function planFromTasks(data: AppData, date: string): Plan {
 export function ensurePlanWeek(data: AppData, plan: Plan, date: string): AppData {
   const week = weekStart(date);
   const closed = archivedIds(data);
+  // New schedules expose only one occurrence at a time. Legacy weekly copies
+  // still use their original IDs, including any that were already completed.
+  const scheduled = new Map<string, Task>();
+  for (const category of modes) for (const item of plan.items[category]) {
+    if (!item.cadence) continue;
+    const stage = plan.stages?.[category];
+    if ((stage && (date < stage.start || date > stage.end)) || (item.until && date > item.until)) continue;
+    if (item.cadence === "fixed" && !item.weekdays?.includes(dateObject(date).getDay())) continue;
+    const start = item.cadence === "monthly" ? date.slice(0,7)+"-01" : item.cadence === "fixed" ? date : week;
+    const prefix = "plan:" + item.id + ":";
+    const completed = data.completions.filter(c => c.taskId.startsWith(prefix) && c.date >= start && c.date <= date);
+    if (completed.some(c => c.date === date) || completed.length >= item.frequency) continue;
+    const active = data.tasks.find(t => t.id.startsWith(prefix) && t.status === "open" && t.createdAt.slice(0,10) >= start);
+    const id = active?.id ?? prefix + date + ":0";
+    if (!active && data.tasks.some(t => t.id === id)) continue;
+    scheduled.set(id, active ?? {
+      id, category, title:item.title, priority:item.priority, dueDate:item.until ?? "", plannedWeek:week,
+      kind:"none", amount:1, status:"open", createdAt:date+"T12:00:00", coins:item.coins, rating:item.rating, target:item.target
+    });
+  }
   const tasks = data.tasks.map(t => {
+    if (scheduled.delete(t.id)) {
+      const item = plan.items[t.category].find(i => t.id.startsWith("plan:"+i.id+":"));
+      if (!item) return t;
+      return t.title === item.title && t.priority === item.priority ? t : {...t,title:item.title,priority:item.priority};
+    }
     if (t.id.startsWith("plan:") && t.plannedWeek < week && t.status === "open") return { ...t, status: "archived" as const };
     if (t.id.startsWith("plan:") && t.status === "open") {
       const item = plan.items[t.category].find(i => t.id.startsWith(`plan:${i.id}:`));
-      if (!item) return { ...t, status: "archived" as const };
+      if (!item || item.cadence) return { ...t, status: "archived" as const };
       if (item && (t.title !== item.title || t.priority !== item.priority)) return { ...t, title: item.title, priority: item.priority };
     }
     return t;
   });
+  tasks.push(...scheduled.values());
   let changed = !data.planSchedule || tasks.some((t, i) => t !== data.tasks[i]);
   for (const category of modes) for (const item of plan.items[category]) {
+    if (item.cadence) continue;
     const stage = plan.stages?.[category];
     if (stage && (date < stage.start || date > stage.end)) continue;
     const existing = tasks.filter(t => !closed.has(t.id) && t.category === category &&
