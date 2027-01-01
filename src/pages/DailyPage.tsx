@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import {
   CATEGORY,
-  dailyView,
+  dailyView, taskReward,
   shouldSuggestInterviewSplit,
 } from "../domain.ts";
 import type { AppData, Task } from "../domain.ts";
@@ -15,7 +15,6 @@ import {
   longDate,
   Progress,
   TaskCheck,
-  taskRewardHint,
 } from "../components.tsx";
 
 export function DailyPage({
@@ -48,7 +47,7 @@ export function DailyPage({
         <h1>{longDate(today, true)}</h1>
         <div className="page-actions">
           <button className="pill-button" onClick={onTodo}>
-            待办
+            任务集
             <ChevronRight size={14} />
           </button>
         </div>
@@ -60,6 +59,7 @@ export function DailyPage({
       <div className="task-stack">
         {todayList.length ? (
           todayList.map((task) => {
+            const reward = taskReward(task,today);
             const done = task.status === "done";
             const hasSteps = Boolean(task.steps && task.steps.length > 0);
             const doneSteps = task.steps
@@ -96,6 +96,9 @@ export function DailyPage({
                     <span className={`tag ${task.category}`}>
                       {schedule?.names[task.category] ?? CATEGORY[task.category].short}
                     </span>
+                    <span className="task-coins" role="img" aria-label={reward+" 个卡拉米"}>
+                      {Array.from({length:reward},(_,i)=><KalamiIcon key={i} size={17}/>)}
+                    </span>
                     {task.target && <span className="task-counter">已打卡 {task.progress ?? 0} / {task.target} 次</span>}
                     {!done && task.rating?.importance === 1 && (
                       <span className="priority-badge">重要</span>
@@ -108,9 +111,6 @@ export function DailyPage({
                       </span>
                     )}
                   </div>
-                  {taskRewardHint(task, today) && (
-                    <p className="reward-hint">{taskRewardHint(task, today)}</p>
-                  )}
                   {hasSteps && (
                     <div className="interview-steps-block">
                       <div

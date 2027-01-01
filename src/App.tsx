@@ -233,7 +233,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
   if (page === "weekly") return <WeeklyReport data={data} today={today} back={() => changePage("achievement")} />;
   if (taskForm === "new" || (taskForm && (page === "pool" || page === "daily"))) {
     const existing = taskForm === "new" ? undefined : taskForm;
-    return <TaskComposer defaultToday={page !== "pool"} existing={existing} data={taskFormBase.current.data} today={today} notice={app.saveIssue}
+    return <TaskComposer existing={existing} data={taskFormBase.current.data} today={today} notice={app.saveIssue}
       close={() => setTaskForm(null)}
       remove={existing ? async () => {
         const result = await update(previous => changeTodo(previous,localDate(),existing.id),taskFormBase.current);
@@ -429,7 +429,6 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
             plan={schedule}
             existing={taskForm}
             today={today}
-            defaultToday={page === "daily" && Object.hasOwn(data.daily, today)}
             close={() => setTaskForm(null)}
             commit={commitTask}
           />

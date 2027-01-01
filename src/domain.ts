@@ -18,7 +18,7 @@ export interface InterviewStep {
 }
 export type Rating = { importance: number; motivation: number };
 export function validRating(rating?: Rating) {
-  return rating === undefined || (!!rating && [0,1].includes(rating.importance) && [0,1,2].includes(rating.motivation));
+  return rating === undefined || (!!rating && [-1,0,1].includes(rating.importance) && [0,1,2].includes(rating.motivation));
 }
 export interface Task {
   rating?: Rating;

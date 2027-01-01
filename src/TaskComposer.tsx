@@ -1,8 +1,8 @@
-import { useLayoutEffect, useMemo, useState } from "react";
-import { CalendarDays, Check, ChevronDown, Clock3, Minus, Plus, X } from "lucide-react";
+import { useRef, useLayoutEffect, useMemo, useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight, Check, ChevronDown, Clock3, Minus, Plus, X } from "lucide-react";
 import { defaultNames, modes } from "./achievementNames.ts";
 import { KalamiIcon } from "./components.tsx";
-import { dateObject, generatedSeries, type AppData, type Category } from "./domain.ts";
+import { addDays, dateObject, localDate, generatedSeries, type AppData, type Category } from "./domain.ts";
 import { expectedReward, frequentNames, type NewTask } from "./taskCreation.ts";
 import { planForTask } from "./todo.ts";
 import { taskReward, type Task } from "./domain.ts";
@@ -33,8 +33,7 @@ function Rating({label, levels, value, change}: {
 
 const options = [["fixed","固定"],["weekly","按周"],["monthly","按月"],["once","待办"]] as const;
 
-export function TaskComposer({data,today,close,save,notice,existing,remove,defaultToday}:{
-  defaultToday:boolean;
+export function TaskComposer({data,today,close,save,notice,existing,remove}:{
   remove?:()=>Promise<boolean>;
   existing?: Task; data: AppData; today:string; close:()=>void; save:(input:NewTask)=>Promise<boolean>; notice:string;
 }) {
@@ -50,9 +49,7 @@ export function TaskComposer({data,today,close,save,notice,existing,remove,defau
   const [show,setShow]=useState(false);
   const [title,setTitle]=useState(existing?.title ?? "");
   const [category,setCategory]=useState<Category>(existing?.category ?? plan?.focus ?? "job");
-  const [joinToday,setJoinToday]=useState(defaultToday);
-  const [counted,setCounted]=useState(!!existing?.target);
-  const [target,setTarget]=useState(existing?.target ?? 3);
+  const [joinToday,setJoinToday]=useState(false);
   const [cadence,setCadence]=useState<NewTask["cadence"]>(item ? item.cadence ?? "weekly" : existing && generatedSeries(existing) ? "weekly" : "once");
   const [days,setDays]=useState(item?.weekdays ?? [1,2,3,4,5,6,0]);
   const [weekly,setWeekly]=useState(item && (!item.cadence || item.cadence==="weekly") ? item.frequency : 3);
@@ -75,7 +72,6 @@ export function TaskComposer({data,today,close,save,notice,existing,remove,defau
     recurring && plan?.items[category].some(t=>t.id!==item?.id && t.title.trim()===title.trim()) ? "这条主线已有同名打卡任务" :
     recurring && stage && today>stage.end ? "这条主线已结束，请选择其他主线" :
     existing?.progress && cadence==="fixed" && !days.includes(dateObject(today).getDay()) ? "已记录打卡进度，请保留今天的打卡日" :
-    existing?.progress && (!counted || target <= existing.progress) ? "目标次数需高于已打卡次数，以保留当前进度" :
     cadence==="fixed" && !days.length ? "请选择打卡日" : "";
   return <form className="app-shell task-composer" onKeyDown={e=>{
     if(e.key==="Escape"&&!saving) { if(show)setShow(false);else close(); }
@@ -86,7 +82,7 @@ export function TaskComposer({data,today,close,save,notice,existing,remove,defau
     setSaving(true);
     try {
       const saved=await save({title,category,joinToday:joinToday && availableToday,rating:custom ? undefined : {importance,motivation},dueDate:recurring?"":dueDate,coins,cadence,frequency,
-        weekdays:cadence==="fixed"?days:undefined,target:counted?target:undefined});
+        weekdays:cadence==="fixed"?days:undefined,target:existing?.target});
       if(!saved)setError("没有保存成功，请检查后重试。");
     } finally {setSaving(false);}
   }} onChange={()=>setError("")}>
@@ -110,19 +106,15 @@ export function TaskComposer({data,today,close,save,notice,existing,remove,defau
         </div>
       </section>
       <div className="tc-label">
+        <h2><label htmlFor="new-title">任务</label></h2>
         <button type="button" aria-expanded={show} onClick={()=>setShow(!show)}><Clock3 size={14}/>常用名称<ChevronDown size={13}/></button>
       </div>
-      <input id="new-title" className="tc-title" aria-label="任务名称" name="title" maxLength={200} placeholder="例如，粤语跟读30分钟" value={title} onChange={e=>setTitle(e.target.value)}/>
+      <input id="new-title" className="tc-title" aria-label="任务名称" name="title" maxLength={200} placeholder="在这里输入任务名称" value={title} onChange={e=>setTitle(e.target.value)}/>
       {show&&<div className="tc-names">
         {!common.length&&<p>添加任务后，常用名称会自动出现在这里。</p>}
         {common.map(t=><button type="button" key={t.title} onClick={()=>{setTitle(t.title);setCategory(t.category);setShow(false);setError("")}}>{t.title}</button>)}
       </div>}
-      <h2>打卡目标</h2>
-      <section className="tc-box">
-        <div className="tc-options">{["单次打卡","统计次数"].map((text,i)=><button type="button" key={text} aria-pressed={counted===!!i} onClick={()=>setCounted(!!i)}>{text}</button>)}</div>
-        {counted&&<div className="tc-row">每次目标（次）<Counter label="目标次数" min={2} max={999} value={target} change={setTarget}/></div>}
-      </section>
-      <h2>打卡频次</h2>
+      <h2>任务频次</h2>
       <p className="tc-tip">按能力的60%设定频次会坚持的更久哦</p>
       <section className="tc-box">
         <div className="tc-options">{options.map(([key,text])=><button type="button" key={key} aria-pressed={cadence===key} onClick={()=>{setCadence(key);setError("")}}>{text}</button>)}</div>
@@ -130,35 +122,26 @@ export function TaskComposer({data,today,close,save,notice,existing,remove,defau
         {cadence==="weekly"&&<div className="tc-row">每周打卡（天）<Counter label="每周天数" max={Math.max(7,item?.frequency ?? 0)} value={weekly} change={setWeekly}/></div>}
         {cadence==="monthly"&&<div className="tc-row">每月打卡（天）<Counter label="每月天数" max={31} value={monthly} change={setMonthly}/></div>}
       </section>
-      {!existing && <label className="tc-join">
+      {!recurring && <Deadline value={dueDate} today={today} change={setDue}/>}
+      {!existing && <div className="tc-box tc-join"><label className="tc-row">
         加入今日
         <input type="checkbox" checked={availableToday && joinToday} disabled={!availableToday}
           onChange={e=>setJoinToday(e.target.checked)}/>
         <span aria-hidden="true"><Check size={15} strokeWidth={3}/></span>
-      </label>}
-      {!recurring && <section className="tc-box tc-deadline">
-        <div className="tc-row">截止日期
-          <div className="tc-date">
-            <label className="tc-value"><CalendarDays size={16}/>{dueDate?dateObject(dueDate).toLocaleDateString("zh-CN"):null}
-              <input type="date" aria-label="截止日期" name="dueDate" onClick={e=>{try{e.currentTarget.showPicker?.()}catch{ /* Native date input handles unsupported pickers. */ }}} min="1900-01-01" max="2100-12-31" value={dueDate} onChange={e=>setDue(e.target.value)}/>
-            </label>
-            {dueDate&&<button type="button" aria-label="清除截止日期" onClick={()=>setDue("")}><X size={14}/></button>}
-          </div>
-        </div>
-      </section>}
+      </label></div>}
       <h2 className="tc-reward-title">期望奖励
         <output aria-live="polite" aria-label="完成奖励"><KalamiIcon size={20}/>× {coins || "—"}</output>
       </h2>
       <section className="tc-box tc-reward">
         <div className="tc-options" role="group" aria-label="奖励方式">
-          <button type="button" aria-pressed={!custom} onClick={()=>setCustom(false)}>自动计算</button>
+          <button type="button" aria-pressed={!custom} onClick={()=>setCustom(false)}>按权重计算</button>
           <button type="button" aria-pressed={custom} onClick={()=>setCustom(true)}>自定义</button>
         </div>
         {custom ? <div className="tc-row">
           <span>卡拉米（1–20）</span>
           <Counter label="卡拉米数量" max={20} value={coins} change={setCustomCoins}/>
         </div> : <>
-          <Rating label="重要性" levels={["一般","重要"]} value={importance} change={setImportance}/>
+          <Rating label="重要性" levels={["不重要","一般","重要"]} value={importance+1} change={position=>setImportance(position-1)}/>
           <Rating label="积极性" levels={["不想做","一般","想做"]} value={motivation} change={setMotivation}/>
         </>}
       </section>
@@ -178,4 +161,52 @@ export function TaskComposer({data,today,close,save,notice,existing,remove,defau
         }}>删除任务</button>}
     </main>
   </form>
+}
+
+function Deadline({value,today,change}:{value:string;today:string;change:(date:string)=>void}) {
+  const dialog=useRef<HTMLDialogElement>(null);
+  const [month,setMonth]=useState("");
+  const start=month || (value||today).slice(0,7)+"-01";
+  const first=dateObject(start);
+  const shift=(amount:number)=>localDate(new Date(first.getFullYear(),first.getMonth()+amount,1,12));
+  const length=dateObject(addDays(shift(1),-1)).getDate();
+  function choose(date:string){
+    change(date);
+    dialog.current?.close();
+  }
+  return <section className="tc-box tc-deadline">
+    <div className="tc-row">截止日期
+      <div className="tc-date">
+        <button className="tc-value" type="button" aria-label="截止日期" aria-haspopup="dialog"
+          onClick={()=>{setMonth("");dialog.current?.showModal()}}>
+          <CalendarDays size={16}/>{value && dateObject(value).toLocaleDateString("zh-CN")}
+        </button>
+        {value&&<button type="button" aria-label="清除截止日期" onClick={()=>choose("")}><X size={14}/></button>}
+      </div>
+    </div>
+    <dialog ref={dialog} aria-label="选择截止日期" className="date-sheet"
+      onKeyDown={e=>e.stopPropagation()} onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close()}}>
+      <div>
+        <div className="date-tools">
+          <button type="button" aria-label="上个月" disabled={start<="1900-01-01"} onClick={()=>setMonth(shift(-1))}><ChevronLeft size={18}/></button>
+          <strong>{first.getFullYear()} 年 {first.getMonth()+1} 月</strong>
+          <button type="button" aria-label="下个月" disabled={start>="2100-12-01"} onClick={()=>setMonth(shift(1))}><ChevronRight size={18}/></button>
+        </div>
+        <div className="date-days">
+          {Array.from("一二三四五六日",d=><span key={d}>{d}</span>)}
+          {Array.from({length},(_,i)=>{
+            const day=addDays(start,i);
+            return <button type="button" key={day} aria-label={day} aria-pressed={day===value}
+              aria-current={day===today?"date":undefined} style={{gridColumn:i?undefined:(first.getDay()+6)%7+1}}
+              onClick={()=>choose(day)}>{i+1}</button>
+          })}
+        </div>
+        <div className="date-tools">
+          <button type="button" onClick={()=>choose("")}>还原</button>
+          <button type="button" onClick={()=>choose(today)}>今天</button>
+          <button type="button" onClick={()=>dialog.current?.close()}>取消</button>
+        </div>
+      </div>
+    </dialog>
+  </section>
 }

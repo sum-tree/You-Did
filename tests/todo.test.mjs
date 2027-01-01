@@ -4,7 +4,7 @@ import { dailyTasks, emptyData, completeTask, validateData } from "../src/domain
 import { loadAppData } from "../src/storage.ts";
 import { ensurePlanWeek } from "../src/planWeek.ts";
 import { createTask } from "../src/taskCreation.ts";
-import { changeTodo, todoRows, toggleTodo } from "../src/todo.ts";
+import { taskGroups, changeTodo, todoRows, toggleTodo } from "../src/todo.ts";
 
 const date = "2026-12-28";
 const task = (id,title,extra={})=>({id,title,status:"open",category:"course",priority:1,
@@ -67,3 +67,30 @@ test("a new month within the same week renews monthly assignments",()=>{
   assert.equal(assigned.length,1);
   assert.notEqual(assigned[0].id,data.tasks[0].id);
 });
+
+for(const [cadence,reset] of [["fixed","2026-12-29"],["weekly","2027-01-04"],["monthly","2027-01-01"]]){
+  test(cadence+" habit stays in the collection, dims at quota and resets next period",()=>{
+    const input={title:"阅读",category:"course",frequency:cadence==="fixed"?7:2,cadence,coins:2,dueDate:"",
+      weekdays:cadence==="fixed"?[0,1,2,3,4,5,6]:undefined};
+    let data=createTask(loadAppData({getItem:()=>null}).data,input,date);
+    let day=date;
+    const finish=()=>completeTask(data,taskGroups(data,day)[0][0].task.id,day);
+    data=finish();
+    if(cadence!=="fixed"){
+      assert.equal(taskGroups(data,day)[0][0].complete,false);
+      day="2026-12-29";
+      data=ensurePlanWeek(data,data.lines.plan,day);
+      data=finish();
+    }
+    const [[row],once]=taskGroups(data,day);
+    assert.equal(row.complete,true);
+    assert.equal(once.length,0);
+    const edited=changeTodo(data,day,row.task.id,{...input,title:"阅读文献"});
+    assert.deepEqual(edited.completions,data.completions);
+    assert.deepEqual(edited.rewards,data.rewards);
+    assert.equal(taskGroups(edited,day)[0][0].task.title,"阅读文献");
+    const next=ensurePlanWeek(edited,edited.lines.plan,reset);
+    assert.equal(taskGroups(next,reset)[0][0].complete,false);
+    assert.equal(taskGroups(next,reset)[0][0].available,true);
+  });
+}

@@ -2495,3 +2495,10 @@ main {
 .todo-edit { color:#53684c; }
 
 .todo-title .todo-add { justify-content:center; width:40px; height:40px; justify-self:end; background:#40583c; color:white; border-radius:13px; }
+
+.task-coins { display:inline-flex; flex-wrap:wrap; align-items:center; min-width:0; }
+.task-group { margin-bottom:22px; }
+.task-group h2 { font-size:15px; margin:0 3px 10px; color:#52614c; }
+.task-group .empty-line { margin:0; padding:16px; }
+.todo-item.period-complete { opacity:.45; }
+.todo-item.period-complete .todo-toggle { opacity:1; border:none; }

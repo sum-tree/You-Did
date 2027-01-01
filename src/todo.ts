@@ -1,5 +1,6 @@
 import { taskNameKey as nameKey, dailyTasks, chooseDaily, eligibleForDay, moveTasksToCurrentWeek, type AppData, type Task } from "./domain.ts";
-import { generatedSeries, inferContribution } from "./domain.ts";
+import { modes, type PlannedItem } from "./achievementNames.ts";
+import { weekStart, generatedSeries, inferContribution } from "./domain.ts";
 import { ensurePlanWeek, planFromTasks } from "./planWeek.ts";
 import type { NewTask } from "./taskCreation.ts";
 
@@ -23,6 +24,36 @@ export function todoRows(data: AppData, date: string) {
   return [...rows.values()];
 }
 
+// A completed or off-day habit has no open occurrence. Use a view-only
+// task for editing its plan without modifying historical completion records.
+function planRow(item: PlannedItem, category: Task["category"], date: string): Task {
+  return {id:"plan:"+item.id+":template", category, title:item.title, kind:"none", amount:1,
+    priority:item.priority, status:"open", plannedWeek:weekStart(date), createdAt:date+"T12:00:00",
+    dueDate:item.until??"", target:item.target, coins:item.coins, rating:item.rating};
+}
+
+export function taskGroups(data: AppData, date: string) {
+  const open = todoRows(data,date);
+  const rows = open.map(row=>({...row, recurring:!!generatedSeries(row.task)||row.task.id.startsWith("plan:"), complete:false, available:true}));
+  const plan = data.lines?.plan;
+  const week = weekStart(date);
+  if (plan) for (const category of modes) for (const item of plan.items[category]) {
+    const start = item.cadence==="monthly" ? date.slice(0,7)+"-01" : item.cadence==="fixed" ? date : week;
+    const prefix = "plan:"+item.id+":";
+    const count = data.completions.filter(c=>c.date>=start && c.date<=date && c.taskId.startsWith(prefix)).length;
+    const complete = count >= (item.cadence==="fixed" ? 1 : item.frequency);
+    const row = rows.find(r=>r.task.id.startsWith(prefix));
+    if (row) {
+      if (complete && !row.selected) {row.complete=true;row.available=false}
+      continue;
+    }
+    const task = planRow(item,category,date);
+    if (!rows.some(r=>nameKey(r.task)===nameKey(task)))
+      rows.push({task,selected:false,recurring:true,complete,available:false});
+  }
+  return [rows.filter(r=>r.recurring).sort((a,b)=>Number(a.complete)-Number(b.complete)),rows.filter(r=>!r.recurring)];
+}
+
 export function toggleTodo(data: AppData, date: string, id: string): AppData {
   const task = data.tasks.find(t => t.id === id && t.status === "open");
   if (!task) return data;
@@ -42,7 +73,8 @@ export function planForTask(data: AppData, task: Task) {
 // Only a series' open copies are replaced. Completed IDs remain attached to
 // the old ledger and count towards this period when the series is edited.
 export function changeTodo(data: AppData, date: string, id: string, edit?: NewTask): AppData {
-  const old = data.tasks.find(t=>t.id===id && t.status==="open");
+  const old = data.tasks.find(t=>t.id===id && t.status==="open") ??
+    (id.endsWith(":template") ? taskGroups(data,date)[0].find(r=>r.task.id===id)?.task : undefined);
   if (!old || !data.lines) return data;
   const series = generatedSeries(old);
   const plan = structuredClone(data.lines.plan ?? (series ? planFromTasks(data,date) : null));
@@ -57,7 +89,7 @@ export function changeTodo(data: AppData, date: string, id: string, edit?: NewTa
   if (edit) {
     const {category,coins,rating,target,cadence,weekdays,frequency}=edit;
     const title=edit.title.trim();
-    const priority=rating?.importance ? 0 as const : 1 as const;
+    const priority = rating?.importance === -1 ? 2 : rating?.importance === 1 ? 0 : 1;
     if (cadence==="once") {
       const contribution = old.category===category && old.title===title && !item && !series
         ? {kind:old.kind,amount:old.amount}

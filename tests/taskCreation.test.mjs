@@ -77,20 +77,20 @@ test("common names rank repeat use, not automatically generated open copies",()=
 test("both sliders determine the saved reward without changing earlier awards",()=>{
   let data = fresh();
   const rewards = [];
-  for (const importance of [0,1]) {
+  for (const importance of [-1,0,1]) {
     for (const motivation of [0,1,2]) {
       const coins = expectedReward(importance,motivation);
-      data = createTask(data,{...input,coins},monday);
+      data = createTask(data,{...input,coins,rating:{importance,motivation}},monday);
       data = restore(completeTask(data,data.tasks.at(-1).id,monday));
       rewards.push(coins);
       assert.deepEqual(data.rewards.map(r=>r.amount),rewards);
     }
   }
-  assert.deepEqual(rewards,[4,2,1,8,4,2]);
+  assert.deepEqual(rewards,[2,1,1,4,2,1,8,4,2]);
 });
 
 test("inbox additions wait until tomorrow even with available slots",()=>{
-  let data=createTask(fresh(),{...input,joinToday:false},monday);
+  let data=createTask(fresh(),input,monday);
   data=createTask(data,{...input,title:"跟读",cadence:"weekly",frequency:3,joinToday:false},monday);
   assert.equal(dailyTasks(restore(data),monday).length,0);
   assert.equal(dailyTasks(refresh(data,"2026-12-29"),"2026-12-29").length,2);
@@ -102,4 +102,12 @@ test("adding a fourth task appends it and leaves tomorrow automated",()=>{
   assert.deepEqual(dailyTasks(data,monday).map(t=>t.title),["甲","乙","丙","丁"]);
   assert.equal(dailyTasks(data,tomorrow).length,3);
   assert.equal(dailyTasks(data,tomorrow)[0].title,"丁");
+});
+
+test("only the eight most frequent names are suggested",()=>{
+  let data=fresh();
+  for(let i=1;i<=9;i++) for(let j=0;j<i;j++)
+    data=createTask(data,{...input,title:String(i)},monday);
+  assert.deepEqual(frequentNames(data).map(t=>t.title),["9","8","7","6","5","4","3","2"]);
+  assert.deepEqual(dailyTasks(data,monday),[]);
 });

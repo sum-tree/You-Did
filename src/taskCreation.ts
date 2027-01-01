@@ -6,7 +6,7 @@ import { archivedIds } from "./mainlines.ts";
 // Slider positions run from low to high. PRD-New 4.1 gives 4/2/1 for
 // ordinary work; use a twofold multiplier for high importance at each level.
 export function expectedReward(importance: number, motivation: number): number {
-  return [4, 2, 1][motivation] * (importance === 1 ? 2 : 1);
+  return Math.max(1, [4, 2, 1][motivation] * 2 ** importance);
 }
 
 export type NewTask = {
@@ -29,7 +29,7 @@ export function frequentNames(data: AppData) {
     if (t.createdAt >= row.latest) Object.assign(row,{latest:t.createdAt,category:t.category});
     names.set(key,row);
   }
-  return [...names.values()].sort((a,b)=>b.count-a.count || b.latest.localeCompare(a.latest)).slice(0,10);
+  return [...names.values()].sort((a,b)=>b.count-a.count || b.latest.localeCompare(a.latest)).slice(0,8);
 }
 
 export function createTask(data: AppData, input: NewTask, date: string): AppData {
@@ -40,7 +40,7 @@ export function createTask(data: AppData, input: NewTask, date: string): AppData
   let occurrence: Task | undefined;
   if (cadence === "once") {
     occurrence = {
-      id,title,category,coins,rating,target,dueDate,priority:rating?.importance ? 0 : 1,plannedWeek:weekStart(date),
+      id,title,category,coins,rating,target,dueDate,priority:rating?.importance === -1 ? 2 : rating?.importance === 1 ? 0 : 1,plannedWeek:weekStart(date),
       status:"open",createdAt:new Date().toISOString(),
       ...(target ? {kind:"none" as const,amount:1} : inferContribution(title,category)),
     };
@@ -50,7 +50,7 @@ export function createTask(data: AppData, input: NewTask, date: string): AppData
     const plan = structuredClone(data.lines.plan ?? planFromTasks(data,date));
     const items = plan.items[category];
     if (items.some(t=>t.title.trim()===title)) throw new Error("已有同名打卡任务");
-    items.push({id,title,rating,priority:rating?.importance ? 0 : 1,frequency,cadence,coins,target,weekdays,until:dueDate});
+    items.push({id,title,rating,priority:rating?.importance === -1 ? 2 : rating?.importance === 1 ? 0 : 1,frequency,cadence,coins,target,weekdays,until:dueDate});
     next = ensurePlanWeek({...data,lines:{...data.lines,plan}},plan,date);
     occurrence = next.tasks.find(t=>t.id.startsWith("plan:"+id+":"));
   }
@@ -58,7 +58,7 @@ export function createTask(data: AppData, input: NewTask, date: string): AppData
   if (!occurrence) return next;
   const current = dailyTasks(data,date,data.lines?.plan);
   const ids = current.map(t=>t.id);
-  if (input.joinToday !== false && !current.some(t=>taskNameKey(t)===taskNameKey({title}))) {
+  if (input.joinToday && !current.some(t=>taskNameKey(t)===taskNameKey({title}))) {
     ids.push(occurrence.id);
   }
   return chooseDaily(next,date,ids);
