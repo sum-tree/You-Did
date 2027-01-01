@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>You Did 本地重置</title>
+<h2>仅重置本地 You Did</h2><p id="status"></p><button id="clearApp">备份、校验并重置本地数据</button> <button id="download">下载重置前备份</button>
+<script>
+if(location.origin!=="http://127.0.0.1:5173") throw Error();
+const key=location.search==="?third"?"local-reset-copy-0101-third":location.search==="?second"?"local-reset-copy-0101-second":"local-reset-copy-0101", keys=Object.keys(localStorage).filter(k=>k.startsWith("you-did:"));
+document.querySelector("p").textContent=keys.length?"有本地记录":"当前没有本地记录";
+download.disabled=!localStorage.getItem(key);
+clearApp.onclick=()=>{
+ if(keys.length){
+ const raw=JSON.stringify(Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)])));
+ if(localStorage.getItem(key))return;
+ localStorage.setItem(key,raw);
+ if(localStorage.getItem(key)!==raw)return;
+ keys.forEach(k=>localStorage.removeItem(k));
+ }
+ location.replace("/");
+};
+download.onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.parse(localStorage.getItem(key))["you-did:v1"]],{type:"application/json"}));a.download="you-did-before-reset.json";a.click()};
+</script>

@@ -10,7 +10,7 @@ export function useAchievementOrder(order: Mainline[], update: Update) {
     if (from === to || to < 0 || to >= order.length) return;
     const next = order.slice();
     next.splice(to, 0, ...next.splice(from, 1));
-    void update(p => ({ ...p, lines: { ...p.lines!, order: next } }))
+    void update(p => ({ ...p, lines: { ...p.lines!, order: [...next, ...p.lines!.order.filter(m=>!next.includes(m))] } }))
       .then(result => setWarning(result ? "" : "未能保存排序，请重试。"));
   }
 
@@ -25,6 +25,7 @@ export function useAchievementOrder(order: Mainline[], update: Update) {
       if (!card) return;
       const first = "touches" in event ? event.touches[0] : event;
       const cards = Array.from(root.children) as HTMLElement[];
+      if (cards.length < 2) return;
       const from = cards.indexOf(card);
       const bounds = cards.map(c => c.getBoundingClientRect());
       const startScroll = window.scrollY;

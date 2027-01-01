@@ -414,17 +414,11 @@ export function SettingsSheet({
     base: Snapshot;
   } | null>(null);
 
-  function editLines() {
-    close();
-    window.dispatchEvent(new CustomEvent("you-did:show-tutorial", { detail: 1 }));
-  }
 
   if (managing && !blocked && managementData.lines?.plan) {
     return (
-      <Modal {...sync} title="设置" close={close}>
+      <Modal {...sync} title="主线管理" centered back={()=>setManaging(false)} close={close}>
         <ArchivePanel data={managementData} today={today}
-          onBack={() => setManaging(false)}
-          onEdit={editLines}
           onSave={async next => {
             const base = snapshot.current;
             if (base.data !== data) return false;
@@ -435,7 +429,7 @@ export function SettingsSheet({
     );
   }
   return (
-    <Modal {...sync} title="设置" close={close}>
+    <Modal {...sync} title="设置" centered close={close}>
       <div className="settings-section">
         <h3>主线与任务</h3>
         <button type="button" className="outline-button full"

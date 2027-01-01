@@ -1,9 +1,10 @@
+import { createLine } from "./mainlines.ts";
 import { WeeklyReport } from "./pages/WeeklyReport.tsx";
 import { RewardFlight } from "./RewardFlight.tsx";
 import { changeTodo } from "./todo.ts";
 import { TaskComposer } from "./TaskComposer.tsx";
 import { createTask } from "./taskCreation.ts";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   CalendarDays,
   Check,
@@ -43,28 +44,29 @@ import { KalamiPage } from "./pages/KalamiPage.tsx";
 // Bottom navigation tabs: 成就, 每日, 日历, 卡拉米; pool (待办) lives under daily.
 type Page = "achievement" | "daily" | "calendar" | "kalami" | "pool" | "weekly";
 
-export default function App({ tutorial }: { tutorial?: (addTask: () => void) => ReactNode }) {
+export default function App() {
   const [settings, setSettings] = useState(false);
   const app = useAppStore(() => setSettings(true));
   const [flight, setFlight] = useState(0);
   const { snapshot, data, today, update, setToast } = app;
   const schedule = data.lines?.plan;
   const [page, setPage] = useState<Page>("daily");
-  const [showHint, setShowHint] = useState(() => {
+  const [tutorial, setTutorial] = useState(() => {
     try {
-      return !tutorial && !app.blocked && snapshot.current.raw === null &&
-        !localStorage.getItem("you-did:achievement-names") &&
-        localStorage.getItem("you-did:tutorial-seen") !== "yes";
+      const progress = localStorage.getItem("you-did:tutorial-seen");
+      if (app.blocked || data.tasks.length || progress === "yes") return false;
+      if (progress === "adding") return "adding";
+      return snapshot.current.raw === null && !localStorage.getItem("you-did:achievement-names");
     } catch { return false; }
   });
-  const hint = showHint && page === "daily" && !app.blocked && !data.tasks.length;
+  const hint = !!tutorial && page === "daily" && !app.blocked && !data.tasks.length;
   function dismissHint() {
-    setShowHint(false);
+    setTutorial(false);
     try { localStorage.setItem("you-did:tutorial-seen", "yes"); } catch { /* Session only. */ }
   }
   const [taskForm, setTaskForm, taskFormBase] = useDraft<Task | "new" | null>(
     snapshot,
-    null,
+    tutorial === "adding" ? "new" : null,
   );
   const [taskMenu, setTaskMenu, taskMenuBase] = useDraft<Task | null>(
     snapshot,
@@ -233,7 +235,12 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
   if (page === "weekly") return <WeeklyReport data={data} today={today} back={() => changePage("achievement")} />;
   if (taskForm === "new" || (taskForm && (page === "pool" || page === "daily"))) {
     const existing = taskForm === "new" ? undefined : taskForm;
-    return <TaskComposer existing={existing} data={taskFormBase.current.data} today={today} notice={app.saveIssue}
+    return <TaskComposer onboarding={hint} createLine={async (mode,name,stage,focus)=>{
+        const result=await update(previous=>createLine(previous,mode,name,stage,focus),taskFormBase.current);
+        if(!result)return false;
+        taskFormBase.current=result.snapshot;
+        return true;
+      }} existing={existing} data={taskFormBase.current.data} today={today} notice={app.saveIssue}
       close={() => setTaskForm(null)}
       remove={existing ? async () => {
         const result = await update(previous => changeTodo(previous,localDate(),existing.id),taskFormBase.current);
@@ -245,14 +252,14 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
       save={async input => {
         const result = await update(previous => existing ? changeTodo(previous,localDate(),existing.id,input) : createTask(previous, input, localDate()), taskFormBase.current);
         if (!result) return false;
+        if (hint) dismissHint();
         setTaskForm(null);
         setToast("任务已保存");
         return true;
       }}/>;
   }
   return (
-    <div className={tutorial ? undefined : page === "pool" ? "app-shell pool-shell" : "app-shell"}>
-      {tutorial ? tutorial(() => setTaskForm("new")) : <>
+    <div onClickCapture={e=>{if(hint && !(e.target as Element).closest(".intro-target .add-button")){e.preventDefault();e.stopPropagation()}}} className={page === "pool" ? "app-shell pool-shell" : "app-shell"}>
       {page !== "pool" && <header className="app-header">
         <a
           className="wordmark"
@@ -290,7 +297,12 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
             <div className={hint ? "intro-target" : "daily-add"}>
               <button className="add-button" aria-label="添加任务"
                 aria-describedby={hint ? "first-task-tip" : undefined}
-                onClick={() => { if (hint) dismissHint(); setTaskForm("new"); }}>
+                onClick={() => {
+                  if (hint) {
+                    try { localStorage.setItem("you-did:tutorial-seen","adding"); } catch { /* Session only. */ }
+                  }
+                  setTaskForm("new");
+                }}>
                 <Plus size={20} />
               </button>
               {hint && <aside id="first-task-tip">
@@ -312,7 +324,7 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
           )}
         </div>
       </header>}
-      {hint && <button className="intro-shade" aria-label="关闭引导" onClick={dismissHint} />}
+      {hint && <div className="intro-shade" aria-hidden="true" />}
       {(app.error || app.saveIssue || pendingBackup) && (
         <div className="storage-warning" role="alert">
           {app.error || app.saveIssue || "有一份待保存备份，可在设置中导出。"}
@@ -411,7 +423,6 @@ export default function App({ tutorial }: { tutorial?: (addTask: () => void) => 
           );
         })}
       </nav>}
-      </>}
       {flight > 0 && <RewardFlight key={flight} />}
       {app.toast && (
         <div className="toast" role="status">

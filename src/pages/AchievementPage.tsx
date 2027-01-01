@@ -31,7 +31,7 @@ export function AchievementPage({
   const current = data.completions.filter(c => !closed.has(c.taskId));
   const history = checkinHistory(current, today);
   const names = plan?.names ?? defaultNames;
-  const { order, list, move, warning } = useAchievementOrder(data.lines?.order ?? MAINLINES, update);
+  const { order, list, move, warning } = useAchievementOrder((data.lines?.order ?? MAINLINES).filter(m=>names[m]), update);
   const mainline = plan?.focus ?? mainlineFor(data, week);
   return (
     <>
@@ -55,7 +55,7 @@ export function AchievementPage({
           <div className="goal-heading">
             <span className="goal-icon">{categoryIcon(mode)}</span>
             <h3>{names[mode]}</h3>
-            {mode === mainline && <span className="line-focus">本周重点</span>}
+            {mode === mainline && <span className="line-focus">重点</span>}
           </div>
           {stage && progress && <div className="stage-progress">
             {today >= stage.start && <>
@@ -72,7 +72,7 @@ export function AchievementPage({
         </section>;
       })}
       </div>
-      <button className="week-launch" aria-label="周总结" title="周总结" onClick={onWeekly}><ChartColumn size={22}/></button>
+      {order.length>0 && <button className="week-launch" aria-label="周总结" title="周总结" onClick={onWeekly}><ChartColumn size={22}/></button>}
     </>
   );
 }

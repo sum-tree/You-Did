@@ -203,6 +203,7 @@ main {
 .text-button:hover {
   color: #9b5c35;
 }
+.page-bar + .task-stack { margin-top:16px; }
 .task-stack {
   display: flex;
   flex-direction: column;
@@ -2502,3 +2503,14 @@ main {
 .task-group .empty-line { margin:0; padding:16px; }
 .todo-item.period-complete { opacity:.45; }
 .todo-item.period-complete .todo-toggle { opacity:1; border:none; }
+
+.section-heading.settings-title {display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.settings-title h2 {grid-column:2;text-align:center}
+.settings-title .text-button {justify-self:start}
+.settings-title .icon-button {grid-column:3;justify-self:end}
+.archive-ui .focus-choice {flex-shrink:0;white-space:nowrap}
+.archive-ui .focus-choice[aria-pressed=true] {color:#486442}
+.name-onboarding {position:relative}
+.name-onboarding .tc-title {position:relative;z-index:51;box-shadow:0 0 0 5px var(--paper)}
+#task-name-tip {position:absolute;z-index:51;top:calc(100% + 103px);width:100%;text-align:center;font-size:17px;font-weight:700;color:white;pointer-events:none}
+#task-name-tip svg {position:absolute;bottom:calc(100% + 3px);left:calc(50% - 70px);width:80px}

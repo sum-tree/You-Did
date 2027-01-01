@@ -18,7 +18,7 @@ export function planFromTasks(data: AppData, date: string): Plan {
   return { names: { ...defaultNames }, items, focus: mainlineFor(data, week) };
 }
 
-export function ensurePlanWeek(data: AppData, plan: Plan, date: string): AppData {
+export function ensurePlanWeek(data: AppData, plan: Plan, date: string, manualId?: string): AppData {
   const week = weekStart(date);
   const closed = archivedIds(data);
   // New schedules expose only one occurrence at a time. Legacy weekly copies
@@ -27,13 +27,14 @@ export function ensurePlanWeek(data: AppData, plan: Plan, date: string): AppData
   for (const category of modes) for (const item of plan.items[category]) {
     if (!item.cadence) continue;
     const stage = plan.stages?.[category];
-    if ((stage && (date < stage.start || date > stage.end)) || (item.until && date > item.until)) continue;
+    if ((stage && date > stage.end) || (item.until && date > item.until)) continue;
     if (item.cadence === "fixed" && !item.weekdays?.includes(dateObject(date).getDay())) continue;
     const start = item.cadence === "monthly" ? date.slice(0,7)+"-01" : item.cadence === "fixed" ? date : week;
     const prefix = "plan:" + item.id + ":";
     const completed = data.completions.filter(c => c.taskId.startsWith(prefix) && c.date >= start && c.date <= date);
     if (completed.some(c => c.date === date) || completed.length >= item.frequency) continue;
     const active = data.tasks.find(t => t.id.startsWith(prefix) && t.status === "open" && t.createdAt.slice(0,10) >= start);
+    if (stage && date < stage.start && !active && manualId !== item.id) continue;
     const id = active?.id ?? prefix + date + ":0";
     if (!active && data.tasks.some(t => t.id === id)) continue;
     scheduled.set(id, active ?? {
@@ -60,7 +61,7 @@ export function ensurePlanWeek(data: AppData, plan: Plan, date: string): AppData
   for (const category of modes) for (const item of plan.items[category]) {
     if (item.cadence) continue;
     const stage = plan.stages?.[category];
-    if (stage && (date < stage.start || date > stage.end)) continue;
+    if (stage && ((date < stage.start && manualId !== item.id) || date > stage.end)) continue;
     const existing = tasks.filter(t => !closed.has(t.id) && t.category === category &&
       (t.id.startsWith(`plan:${item.id}:`) || (t.id.startsWith("auto:") && t.title === item.title)) &&
       t.plannedWeek === week && t.status !== "archived").length;

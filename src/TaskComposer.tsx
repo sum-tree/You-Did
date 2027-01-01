@@ -1,3 +1,6 @@
+import {TaskNameHint} from "./Tutorial.tsx";
+import { LineSetup } from "./LineSetup.tsx";
+import type {Stage} from "./achievementNames.ts";
 import { useRef, useLayoutEffect, useMemo, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Check, ChevronDown, Clock3, Minus, Plus, X } from "lucide-react";
 import { defaultNames, modes } from "./achievementNames.ts";
@@ -33,9 +36,10 @@ function Rating({label, levels, value, change}: {
 
 const options = [["fixed","固定"],["weekly","按周"],["monthly","按月"],["once","待办"]] as const;
 
-export function TaskComposer({data,today,close,save,notice,existing,remove}:{
+export function TaskComposer({onboarding,data,today,close,save,notice,existing,remove,createLine}:{
+  createLine:(mode:Category,name:string,stage:Stage|undefined,focus:boolean)=>Promise<boolean>;
   remove?:()=>Promise<boolean>;
-  existing?: Task; data: AppData; today:string; close:()=>void; save:(input:NewTask)=>Promise<boolean>; notice:string;
+  onboarding?:boolean; existing?: Task; data: AppData; today:string; close:()=>void; save:(input:NewTask)=>Promise<boolean>; notice:string;
 }) {
   useLayoutEffect(() => {
     const scroll = window.scrollY;
@@ -43,13 +47,16 @@ export function TaskComposer({data,today,close,save,notice,existing,remove}:{
     return () => window.scrollTo(0,scroll);
   }, []);
   const plan=data.lines?.plan;
+  const [slot,setSlot]=useState<Category>();
+  const [nameHint,setNameHint]=useState(!!onboarding && !!plan && modes.some(m=>!!plan.names[m]));
+  const guide= !!plan && modes.every(m=>!plan.names[m]);
   const item = existing && planForTask(data,existing);
   const rating = existing?.rating ?? item?.rating;
   const common=useMemo(()=>frequentNames(data),[data]);
   const [show,setShow]=useState(false);
   const [title,setTitle]=useState(existing?.title ?? "");
   const [category,setCategory]=useState<Category>(existing?.category ?? plan?.focus ?? "job");
-  const [joinToday,setJoinToday]=useState(false);
+  const [joinToday,setJoinToday]=useState(!!onboarding);
   const [cadence,setCadence]=useState<NewTask["cadence"]>(item ? item.cadence ?? "weekly" : existing && generatedSeries(existing) ? "weekly" : "once");
   const [days,setDays]=useState(item?.weekdays ?? [1,2,3,4,5,6,0]);
   const [weekly,setWeekly]=useState(item && (!item.cadence || item.cadence==="weekly") ? item.frequency : 3);
@@ -67,17 +74,22 @@ export function TaskComposer({data,today,close,save,notice,existing,remove}:{
   const frequency=cadence==="fixed"?days.length:cadence==="weekly"?weekly:monthly;
   const stage=plan?.stages?.[category];
   const availableToday = (cadence!=="fixed" || days.includes(dateObject(today).getDay())) &&
-    (!recurring || !stage || (stage.start<=today && today<=stage.end));
+    (!recurring || !stage || (today<=stage.end));
   const issue = !title.trim() ? "请填写任务名称" :
     recurring && plan?.items[category].some(t=>t.id!==item?.id && t.title.trim()===title.trim()) ? "这条主线已有同名打卡任务" :
     recurring && stage && today>stage.end ? "这条主线已结束，请选择其他主线" :
     existing?.progress && cadence==="fixed" && !days.includes(dateObject(today).getDay()) ? "已记录打卡进度，请保留今天的打卡日" :
     cadence==="fixed" && !days.length ? "请选择打卡日" : "";
-  return <form className="app-shell task-composer" onKeyDown={e=>{
-    if(e.key==="Escape"&&!saving) { if(show)setShow(false);else close(); }
+  return <>
+  <form className="app-shell task-composer" onClickCapture={e=>{
+    const el=e.target as Element;
+    if ((guide&&!el.closest(".blank-slot:first-child")) || (nameHint&&!el.matches("#new-title"))) {e.preventDefault();e.stopPropagation()}
+  }} onKeyDown={e=>{
+    if(e.key==="Escape"&&!saving&&!guide&&!nameHint) { if(show)setShow(false);else close(); }
   }} onSubmit={async e=>{
     e.preventDefault();
-    if (saving) return;
+    if (saving || slot || guide || nameHint) return;
+    if (plan && !plan.names[category]) {setSlot(category);return;}
     if(issue){setError(issue);window.scrollTo(0,0);return;}
     setSaving(true);
     try {
@@ -95,21 +107,28 @@ export function TaskComposer({data,today,close,save,notice,existing,remove}:{
       {(error||notice)&&<p role="alert">{notice||error}</p>}
       <div className="tc-line-header">
         <h2 id="tc-line-heading">主线</h2>
-        <p className="tc-tip" id="line-tip">如需修改主线，请前往设置</p>
       </div>
-      <section className="tc-box">
-        <div className="tc-options tc-lines" role="group" aria-labelledby="tc-line-heading" aria-describedby="line-tip">
-          {modes.map(m=><button key={m} type="button" aria-pressed={category===m}
+      <section className={guide?"tc-box line-onboarding":"tc-box"}>
+        <div className="tc-options tc-lines" role="group" aria-labelledby="tc-line-heading">
+          {modes.map((m,i)=>plan&&!plan.names[m]?
+            <button key={m} type="button" className="blank-slot" disabled={guide&&i!==0}
+              aria-label={"新建主线 "+(i+1)} onClick={()=>setSlot(m)}><Plus size={17}/></button>:
+            <button key={m} type="button" aria-pressed={category===m}
             onClick={()=>{setCategory(m);setError("")}}>
             {plan?.names[m]??defaultNames[m]}
           </button>)}
         </div>
+        {guide && !slot && <div className="line-shade" aria-hidden="true"/>}
+        {guide && !slot && <aside><svg aria-hidden="true" viewBox="0 0 90 100" fill="none" stroke="#ffd3a9" strokeWidth="2.2" strokeLinecap="round"><path d="M6 96 Q49 94 54 76 C59 54 29 66 45 75 Q71 86 78 7 M67 16 L78 5 L85 19"/></svg>轻点＋，创建第一条主线</aside>}
       </section>
       <div className="tc-label">
         <h2><label htmlFor="new-title">任务</label></h2>
         <button type="button" aria-expanded={show} onClick={()=>setShow(!show)}><Clock3 size={14}/>常用名称<ChevronDown size={13}/></button>
       </div>
-      <input id="new-title" className="tc-title" aria-label="任务名称" name="title" maxLength={200} placeholder="在这里输入任务名称" value={title} onChange={e=>setTitle(e.target.value)}/>
+      <div className={nameHint?"name-onboarding":undefined}>
+        <input id="new-title" className="tc-title" aria-label="任务名称" name="title" maxLength={200} placeholder="在这里输入任务名称" value={title} onChange={e=>setTitle(e.target.value)} aria-describedby={nameHint?"task-name-tip":undefined} onClick={()=>setNameHint(false)} onInput={()=>setNameHint(false)}/>
+        {nameHint&&<TaskNameHint/>}
+      </div>
       {show&&<div className="tc-names">
         {!common.length&&<p>添加任务后，常用名称会自动出现在这里。</p>}
         {common.map(t=><button type="button" key={t.title} onClick={()=>{setTitle(t.title);setCategory(t.category);setShow(false);setError("")}}>{t.title}</button>)}
@@ -161,6 +180,16 @@ export function TaskComposer({data,today,close,save,notice,existing,remove}:{
         }}>删除任务</button>}
     </main>
   </form>
+  {slot && <LineSetup plan={plan} first={guide} slot={slot} today={today} cancel={()=>{setSlot(undefined)}}
+    confirm={async(name,dates,focus)=>{
+      if(!await createLine(slot,name,dates,focus))return false;
+      if (!existing && plan && modes.every(m=>!plan.names[m]) && !title.trim()) setNameHint(true);
+      setCategory(slot);
+      setSlot(undefined);
+      setError("");
+      return true;
+    }}/>}
+  </>
 }
 
 function Deadline({value,today,change}:{value:string;today:string;change:(date:string)=>void}) {

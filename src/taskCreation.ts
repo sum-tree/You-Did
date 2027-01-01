@@ -51,14 +51,15 @@ export function createTask(data: AppData, input: NewTask, date: string): AppData
     const items = plan.items[category];
     if (items.some(t=>t.title.trim()===title)) throw new Error("已有同名打卡任务");
     items.push({id,title,rating,priority:rating?.importance === -1 ? 2 : rating?.importance === 1 ? 0 : 1,frequency,cadence,coins,target,weekdays,until:dueDate});
-    next = ensurePlanWeek({...data,lines:{...data.lines,plan}},plan,date);
+    next = ensurePlanWeek({...data,lines:{...data.lines,plan}},plan,date,input.joinToday ? id : undefined);
     occurrence = next.tasks.find(t=>t.id.startsWith("plan:"+id+":"));
   }
   // Pin only this date, before a new candidate can displace today's tasks.
   if (!occurrence) return next;
+  const key = taskNameKey(occurrence);
   const current = dailyTasks(data,date,data.lines?.plan);
   const ids = current.map(t=>t.id);
-  if (input.joinToday && !current.some(t=>taskNameKey(t)===taskNameKey({title}))) {
+  if (input.joinToday && !current.some(t=>taskNameKey(t)===key)) {
     ids.push(occurrence.id);
   }
   return chooseDaily(next,date,ids);

@@ -1,4 +1,4 @@
-import { defaultNames, modes, parsePlan } from "./achievementNames.ts";
+import { modes, parsePlan } from "./achievementNames.ts";
 import { newLines, validOrder } from "./mainlines.ts";
 import { emptyData, normalizeData, upgradeData, validateData } from "./domain.ts";
 import type { AppData } from "./domain.ts";
@@ -58,7 +58,7 @@ export function loadAppData(storage: Store): Snapshot {
     if (!validOrder(order)) throw new Error();
     // First-time users start with an empty plan, never the legacy sample schedule.
     const initial = snapshot.raw === null && !plan ? {
-      names: { ...defaultNames }, items: { job: [], course: [], speech: [] }, focus: "job" as const,
+      names: { job:'', course:'', speech:'' }, items: { job: [], course: [], speech: [] }, focus: "job" as const,
     } : plan;
     const data = { ...snapshot.data, lines: newLines(initial, order),
       ...(initial && !plan ? { planSchedule: true } : {}) };

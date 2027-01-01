@@ -47,14 +47,26 @@ export function taskGroups(data: AppData, date: string) {
       if (complete && !row.selected) {row.complete=true;row.available=false}
       continue;
     }
+    const stage = plan.stages?.[category];
+    const available = !!stage && date < stage.start && !complete &&
+      ensurePlanWeek(data,plan,date,item.id).tasks.some(t=>t.status==="open" && t.id.startsWith(prefix));
     const task = planRow(item,category,date);
     if (!rows.some(r=>nameKey(r.task)===nameKey(task)))
-      rows.push({task,selected:false,recurring:true,complete,available:false});
+      rows.push({task,selected:false,recurring:true,complete,available});
   }
   return [rows.filter(r=>r.recurring).sort((a,b)=>Number(a.complete)-Number(b.complete)),rows.filter(r=>!r.recurring)];
 }
 
 export function toggleTodo(data: AppData, date: string, id: string): AppData {
+  const plan = data.lines?.plan;
+  if (plan && id.endsWith(":template")) {
+    const row = taskGroups(data,date)[0].find(r=>r.task.id===id && r.available);
+    if (!row) return data;
+    const prefix = id.slice(0,-"template".length);
+    const next = ensurePlanWeek(data,plan,date,prefix.slice(5,-1));
+    const occurrence = next.tasks.find(t=>t.status==="open" && t.id.startsWith(prefix));
+    return occurrence ? toggleTodo(next,date,occurrence.id) : data;
+  }
   const task = data.tasks.find(t => t.id === id && t.status === "open");
   if (!task) return data;
   const current = dailyTasks(data, date, data.lines?.plan);
@@ -101,7 +113,7 @@ export function changeTodo(data: AppData, date: string, id: string, edit?: NewTa
       const schedule=plan ?? planFromTasks(next,date);
       const seriesId=item?.id ?? crypto.randomUUID();
       schedule.items[category].push({id:seriesId,title,priority,frequency,cadence,weekdays,coins,rating,target});
-      next=ensurePlanWeek({...next,lines:{...data.lines,plan:schedule}},schedule,date);
+      next=ensurePlanWeek({...next,lines:{...data.lines,plan:schedule}},schedule,date,dailyTasks(data,date).some(t=>affected.has(t.id)) ? seriesId : undefined);
       replacement=next.tasks.find(t=>t.status==="open" && t.id.startsWith("plan:"+seriesId+":"));
       if (replacement) {
         replacement.offered=old.offered;

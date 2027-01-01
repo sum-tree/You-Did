@@ -1,3 +1,5 @@
+import {taskGroups,toggleTodo} from "../src/todo.ts";
+import { createLine } from "../src/mainlines.ts";
 import { dailyTasks } from "../src/domain.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,7 +9,8 @@ import { ensurePlanWeek } from "../src/planWeek.ts";
 import { loadAppData, readBackup } from "../src/storage.ts";
 
 const monday = "2026-12-28";
-const fresh = () => loadAppData({ getItem: () => null }).data;
+const empty = () => loadAppData({ getItem: () => null }).data;
+const fresh = () => createLine(empty(),"course","课程作业");
 const input = {title:"阅读文献",category:"course",cadence:"once",coins:6,frequency:1,dueDate:""};
 const refresh = (data,day) => ensurePlanWeek(data,data.lines.plan,day);
 const open = data => data.tasks.filter(t=>t.status==="open");
@@ -110,4 +113,48 @@ test("only the eight most frequent names are suggested",()=>{
     data=createTask(data,{...input,title:String(i)},monday);
   assert.deepEqual(frequentNames(data).map(t=>t.title),["9","8","7","6","5","4","3","2"]);
   assert.deepEqual(dailyTasks(data,monday),[]);
+});
+
+test("blank plans and partial plans survive restore without resetting completed work",()=>{
+  const initial=restore(empty());
+  assert.deepEqual(Object.values(initial.lines.plan.names),["","",""]);
+  const first=createLine(initial,"job","求职");
+  const work=createTask(first,{...input,category:"job"},monday);
+  const done=completeTask(work,work.tasks[0].id,monday);
+  const second=restore(createLine(done,"course","春季学期",{start:monday,end:"2027-04-01"}));
+  assert.deepEqual(second.lines.plan.names,{job:"求职",course:"春季学期",speech:""});
+  assert.deepEqual(second.completions,done.completions);
+  assert.deepEqual(second.rewards,done.rewards);
+  assert.throws(()=>createLine(second,"job","替换"));
+});
+
+test("same title stays distinct across lines and task types",()=>{
+  let data=createLine(fresh(),"job","求职");
+  for(const changes of [{},{category:"job"},{cadence:"weekly"}])
+    data=createTask(data,{...input,...changes,joinToday:true},monday);
+  assert.deepEqual(taskGroups(data,monday).map(group=>group.length),[1,2]);
+  assert.equal(dailyTasks(data,monday).length,3);
+  assert.equal(dailyTasks({...data,daily:{}},monday).length,3);
+  assert.equal(dailyTasks(toggleTodo(data,monday,data.tasks[0].id),monday).length,2);
+});
+
+test("future stage only allows explicit selection before start",()=>{
+  const stage={start:"2027-01-04",end:"2027-05-01"};
+  for(const cadence of ["once","weekly","monthly","fixed"]){
+    const initial=createLine(empty(),"course","课程",stage);
+    const task={...input,cadence,weekdays:[1]};
+    const data=createTask(initial,task,monday);
+    assert.equal(dailyTasks({...data,daily:{}},monday).length,0);
+    const row=taskGroups(data,monday).flat()[0];
+    assert.equal(row.available,true);
+    for(const chosen of [toggleTodo(data,monday,row.task.id),createTask(initial,{...task,joinToday:true},monday)]){
+      const next=refresh(restore(chosen),monday);
+      assert.equal(dailyTasks(next,monday).length,1);
+      assert.equal(dailyTasks({...next,daily:{}},monday).length,0);
+    }
+  }
+});
+test("active line names ignore surrounding whitespace and full width",()=>{
+  const data=createLine(empty(),"job","ABC");
+  assert.throws(()=>createLine(data,"course"," Ａbc "));
 });

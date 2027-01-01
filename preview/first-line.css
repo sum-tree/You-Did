@@ -1,0 +1,16 @@
+.first-form .tc-lines button:empty{background:transparent;color:#76846f;border:1px dashed #c8cdbd}
+.first-form .tc-lines button:empty:before{content:"+";font-size:21px;line-height:1}
+.guide .tc-lines button:first-child{position:relative;z-index:55;background:#fffefa;color:#415b3d;border:none;box-shadow:0 0 0 5px #fffefa,0 0 0 100vmax #151e19b8}
+.guide .tc-lines button:first-child:before{font-size:25px}
+.guide .tc-body{position:relative}
+.line-guide{position:fixed;inset:0;z-index:56;pointer-events:none;color:white;font-size:18px;font-weight:700;letter-spacing:.4px;padding-left:max(28px,calc(50vw - 167px));padding-top:calc(320px + env(safe-area-inset-top))}
+.line-guide svg{position:absolute;top:calc(206px + env(safe-area-inset-top));left:max(70px,calc(50vw - 125px));width:90px;transform:scaleX(-1)}
+body:has(.guide),body:has(.first-setup){overflow:hidden}
+.first-setup{width:min(390px,100vw);max-width:none;height:100dvh;max-height:none;margin:auto;background:var(--paper);color:var(--ink);border:0;padding:0}
+.first-setup::backdrop{background:#eaece6}
+.first-setup .todo-title{padding:calc(14px + env(safe-area-inset-top)) 22px 14px;border-bottom:1px solid var(--line);margin:0}
+.first-setup main{padding-top:8px}
+.first-setup .primary{width:100%;margin-top:20px}
+.first-setup .tutorial-input{font-size:16px;min-width:0}
+
+.guide:before{content:'';position:fixed;inset:0;z-index:52}

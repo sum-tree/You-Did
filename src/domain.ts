@@ -1,6 +1,6 @@
 import { archivedIds, focusFirst, validLines, type Lines } from "./mainlines.ts";
 import type { Plan } from "./achievementNames.ts";
-type Schedule = Mainline | Pick<Plan, "focus" | "items"> | null;
+type Schedule = Mainline | Pick<Plan, "focus" | "items" | "stages"> | null;
 export type Category = "job" | "speech" | "course";
 export type Contribution =
   | "resume"
@@ -1157,8 +1157,9 @@ function speechRank(a: Task, b: Task): number {
   if (a.kind === "english" && b.kind === "cantonese") return 1;
   return 0;
 }
-export function taskNameKey(task: Pick<Task,"title">) {
-  return task.title.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+export function taskNameKey(task: Pick<Task,"title"|"category"> & {id?:string;taskId?:string}) {
+  const recurring = /^(plan|auto):/.test(task.id ?? task.taskId ?? "");
+  return task.category + ":" + recurring + ":" + task.title.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 // Keep yesterday's position stable even after today's choices are recorded.
@@ -1548,8 +1549,10 @@ export function poolTasks(
   });
 }
 export function dailyTasks(data: AppData, date: string, schedule?: Schedule): Task[] {
-  const open = data.tasks.filter(task => eligibleForDay(task, date));
   const manual = data.daily[date];
+  const stages = (typeof schedule === "object" && schedule?.stages) || data.lines?.plan?.stages;
+  const open = data.tasks.filter(task => eligibleForDay(task, date) &&
+    (manual !== undefined || (stages?.[task.category]?.start ?? "") <= date));
   if (manual !== undefined) {
     // Explicit selection takes precedence; all urgent tasks remain in the reminder area.
     return [...new Set(manual)]

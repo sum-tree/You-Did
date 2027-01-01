@@ -73,3 +73,29 @@
 .date-days button{height:40px;border-radius:16px}
 .date-days [aria-current=date]{box-shadow:inset 0 0 0 1px #7c9571}
 .date-days [aria-pressed=true]{background:#435c40;color:white}
+
+.first-setup{width:min(390px,100vw);max-width:none;height:100dvh;max-height:none;margin:auto;background:var(--paper);color:var(--ink);border:0;padding:0}
+.first-setup::backdrop{background:#eaece6}
+.first-setup .todo-title{padding:calc(14px + env(safe-area-inset-top)) 22px 14px;border-bottom:1px solid var(--line);margin:0}
+.first-setup main{padding-top:8px}
+.first-setup .primary{width:100%;margin-top:20px}
+.first-setup .tutorial-input{font-size:16px;min-width:0}
+
+
+body:has(.first-setup),body:has(.line-onboarding){overflow:hidden}
+.tc-lines .blank-slot{display:grid;place-items:center;border:1px dashed #c8cdbd;color:#76846f}
+.line-onboarding{position:relative}
+.line-onboarding .blank-slot:first-child{position:relative;z-index:55;background:#fffefa;color:#415b3d;border:none;box-shadow:0 0 0 5px #fffefa,0 0 0 100vmax #151e19b8}
+.line-onboarding .line-shade{background:transparent;position:fixed;inset:0;z-index:52}
+.line-onboarding aside{position:absolute;top:calc(100% + 108px);left:5px;z-index:56;pointer-events:none;color:white;font-size:18px;font-weight:700}
+.line-onboarding aside svg{position:absolute;bottom:100%;left:42px;width:90px;transform:scaleX(-1)}
+
+.first-setup #line-description{font-size:12px;font-weight:400;color:#757b70;margin:8px 2px 13px;line-height:1.6}
+.line-priority{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);margin-top:16px;padding:14px 3px 0;font-size:14px}
+.line-priority{position:relative}
+.line-priority input{position:absolute;right:0;width:30px;height:30px;opacity:0}
+.line-priority span{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;border:1.5px solid #a7b39d;color:transparent}
+.line-priority input:checked+span{background:#435c40;color:white;border-color:#435c40}
+.line-priority input:focus-visible+span{outline:2px solid #b3865e;outline-offset:3px}
+.first-setup #focus-tip{margin:4px 3px 0;font-size:12px;color:#757b70}
+body:has(.intro-shade){overflow:hidden}

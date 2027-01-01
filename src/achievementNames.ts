@@ -25,7 +25,7 @@ export function parsePlan(raw: string): Plan | null {
     if (Array.isArray(parsed) && parsed.length === 3 && parsed.every(n => typeof n === "string" && n.trim()))
       return { names: { job: parsed[0], course: parsed[1], speech: parsed[2] }, items: { job: [], course: [], speech: [] }, focus: "job" };
     const p = parsed as Plan;
-    if (p && p.names && p.items && modes.includes(p.focus) && modes.every(m => typeof p.names[m] === "string" && p.names[m].trim() && Array.isArray(p.items[m]) && p.items[m].every(t => typeof t.id === "string" && typeof t.title === "string" && Number.isInteger(t.frequency) && t.frequency >= 1 && t.frequency <= 100 && (t.priority === undefined || [0, 1, 2].includes(t.priority)))))
+    if (p && p.names && p.items && modes.includes(p.focus) && modes.every(m => typeof p.names[m] === "string" && (p.names[m].trim() || (p.names[m] === "" && !p.stages?.[m] && p.items[m]?.length === 0)) && Array.isArray(p.items[m]) && p.items[m].every(t => typeof t.id === "string" && typeof t.title === "string" && Number.isInteger(t.frequency) && t.frequency >= 1 && t.frequency <= 100 && (t.priority === undefined || [0, 1, 2].includes(t.priority)))))
       {
         const stages: Plan["stages"] = {};
         for (const mode of modes) {

@@ -83,11 +83,16 @@ export function archiveDetails(data: AppData, id: string) {
     completions: data.completions.filter(c => ids.has(c.taskId)) };
 }
 
+export function lineNameTaken(plan: Plan | null | undefined, mode: Mainline, name: string) {
+  const key = (value:string) => value.normalize("NFKC").trim().replace(/\s+/g," ").toLowerCase();
+  return !!plan && !!name.trim() && modes.some(m=>m!==mode && key(plan.names[m])===key(name));
+}
+
 export function replaceLine(data: AppData, category: Mainline, today: string,
   next: { name: string; stage?: Stage; carry: boolean }): AppData {
   const lines = data.lines;
   const plan = lines?.plan;
-  if (!lines || !plan || !validDate(today) || !next.name.trim() || next.name.length > 40 ||
+  if (!lines || !plan || lineNameTaken(plan,category,next.name) || !validDate(today) || !next.name.trim() || next.name.length > 40 ||
       (next.stage && !validStage(next.stage))) throw new Error("主线名称或日期无效");
   const previous = archivedIds(data);
   const owned = data.tasks.filter(t => t.category === category && !previous.has(t.id));
@@ -111,6 +116,18 @@ export function replaceLine(data: AppData, category: Mainline, today: string,
     daily: Object.fromEntries(Object.entries(data.daily).map(([day, ids]) =>
       [day, day < today ? ids : ids.filter(id => !unfinished.has(id))])),
   };
+}
+
+export function createLine(data: AppData, mode: Mainline, name: string, stage?: Stage, focus = false): AppData {
+  const lines = data.lines;
+  const plan = lines?.plan;
+  if (!lines || !plan || lineNameTaken(plan,mode,name) || plan.names[mode] || !name.trim() || (stage && !validStage(stage))) {
+    throw new Error("主线信息无效");
+  }
+  const first = focus || !modes.some(m=>plan.names[m]);
+  return {...data, lines:{...lines, order:first ? focusFirst(lines.order,mode) : lines.order,
+    plan:{...plan, focus:first ? mode : plan.focus, names:{...plan.names,[mode]:name.trim()},
+      stages:stage ? {...plan.stages,[mode]:stage} : plan.stages}}};
 }
 
 export function focusFirst(order: Mainline[], focus: Mainline): Mainline[] {

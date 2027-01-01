@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Plan } from "./achievementNames.ts";
 import type { FormEvent, ReactNode } from "react";
 import {
-  BookOpen,
+  ArrowLeft, BookOpen,
   BriefcaseBusiness,
   Check,
   Mic,
@@ -222,12 +222,14 @@ export function Progress({ value, label }: { value: number; label: string }) {
   );
 }
 export function Modal({
+  back, centered,
   title,
   children,
   close,
   notice,
   exportPending,
 }: {
+  back?: () => void; centered?: boolean;
   title: string;
   children: ReactNode;
   close: () => void;
@@ -254,7 +256,8 @@ export function Modal({
     >
       <div className="sheet">
         <div className="sheet-handle" />
-        <div className="section-heading">
+        <div className={centered?"section-heading settings-title":"section-heading"}>
+          {back && <button className="text-button" type="button" aria-label="返回设置" onClick={back}><ArrowLeft size={20}/></button>}
           <h2 id={titleId}>{title}</h2>
           <button
             type="button"

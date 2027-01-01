@@ -37,10 +37,6 @@ export function DailyPage({
   const [openSubmenus, setOpenSubmenus] = useState<Record<string, boolean>>({});
   const schedule = data.lines?.plan;
   const todayList = dailyView(data, today, schedule);
-  const completedToday = data.completions.filter((item) => item.date === today);
-  const earnedToday = data.rewards
-    .filter((r) => r.date === today)
-    .reduce((n, r) => n + r.amount, 0);
   return (
     <>
       <div className="page-bar">
@@ -52,10 +48,6 @@ export function DailyPage({
           </button>
         </div>
       </div>
-      <p className="summary-line">
-        今日完成 <strong>{completedToday.length}</strong> 项 · 获得{" "}
-        <KalamiIcon size={14} /> <strong>x{earnedToday}</strong>
-      </p>
       <div className="task-stack">
         {todayList.length ? (
           todayList.map((task) => {
@@ -247,7 +239,7 @@ export function DailyPage({
         ) : (
           <div className="daily-quiet">
             <div aria-hidden="true"><span>✦</span><KalamiIcon size={62}/><span>✧</span></div>
-            <h3>今天，慢慢来</h3><p>想做的事，记下来就好。</p>
+            <h3>今天，慢慢来</h3>
           </div>
         )}
       </div>

@@ -25,5 +25,5 @@ export function weeklyReport(data: AppData, date: string) {
   }
   const tasks = days.reduce((n,d)=>n+d.tasks,0);
   const coins = days.reduce((n,d)=>n+d.coins,0);
-  return {days,tasks,coins,active:days.filter(d=>d.tasks).length,lines:lines.filter((l,i)=>i<3||l.count)};
+  return {days,tasks,coins,active:days.filter(d=>d.tasks).length,lines:lines.filter((l,i)=>(i<3 && l.name)||l.count)};
 }
